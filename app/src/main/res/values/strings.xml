@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">Godanist</string>
+    <string name="ime_name">Godanist</string>
+    <string name="subtype_japanese">Japanese (Godan)</string>
+    <string name="subtype_english">English (QWERTY)</string>
+
+    <string name="settings_title">Godanist</string>
+    <string name="settings_setup_enable_title">Enable Godanist in system settings</string>
+    <string name="settings_setup_enable_summary">Required before Godanist can be selected as your keyboard</string>
+    <string name="settings_setup_enable_button">Open keyboard settings</string>
+    <string name="settings_setup_select_title">Select Godanist as active keyboard</string>
+    <string name="settings_setup_select_summary">Switch your current input method to Godanist</string>
+    <string name="settings_setup_select_button">Switch keyboard</string>
+    <string name="settings_setup_ready">Godanist is active and ready</string>
+
+    <string name="settings_section_languages">Languages &amp; Keyboards</string>
+    <string name="settings_jp_keyboard_title">Japanese keyboard</string>
+    <string name="settings_jp_godan">Godan</string>
+    <string name="settings_jp_romaji">Japanese Romaji (QWERTY)</string>
+    <string name="settings_godan_variant_title">Godan layout</string>
+    <string name="settings_godan_variant_plus">Godan+ (Extended palatal shortcuts)</string>
+    <string name="settings_godan_variant_original">Godan (Original)</string>
+    <string name="settings_selected_badge">Selected</string>
+    <string name="settings_try_typing_hint">Try typing here (Godan / QWERTY)…</string>
+
+    <string name="settings_section_preferences">Preferences</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_sound_title">Sound on keypress</string>
+    <string name="settings_vibration_title">Haptic feedback on keypress</string>
+    <string name="settings_popup_title">Popup on keypress</string>
+    <string name="settings_flick_guide_title">Show Godan directional hints</string>
+    <string name="settings_number_row_title">QWERTY number row</string>
+    <string name="settings_half_space_title">Use half-width space in Japanese mode</string>
+    <string name="settings_height_title">Keyboard height</string>
+
+    <string name="settings_section_dictionary">Dictionary &amp; Learning</string>
+    <string name="settings_user_dict_enable_title">Use personal dictionary</string>
+    <string name="settings_user_dict_manage_title">Personal dictionary</string>
+    <string name="settings_user_dict_manage_summary">Add, edit, or import/export custom words</string>
+    <string name="settings_learning_enable_title">Personalized learning</string>
+    <string name="settings_learning_enable_summary">Learn conversion &amp; next-word history locally (Mozc UserHistory)</string>
+    <string name="settings_learning_clear_title">Clear learned history</string>
+    <string name="settings_learning_clear_summary">Erase local conversion and next-word history</string>
+    <string name="settings_learning_clear_confirm">Clear all learned conversion and next-word history?</string>
+    <string name="settings_learning_cleared">Learned history cleared</string>
+
+    <string name="settings_section_about">About &amp; Licenses</string>
+    <string name="settings_licenses_title">Open-source licenses</string>
+    <string name="settings_licenses_summary">Godanist (MIT), Mozc (BSD-3-Clause), SudachiDict (Apache-2.0)</string>
+
+    <string name="user_dict_title">Personal dictionary</string>
+    <string name="user_dict_add">Add word</string>
+    <string name="user_dict_import">Import TSV</string>
+    <string name="user_dict_export">Export TSV</string>
+    <string name="user_dict_reading">Reading (hiragana)</string>
+    <string name="user_dict_word">Word</string>
+    <string name="user_dict_pos">Part of speech</string>
+    <string name="user_dict_empty">No words registered yet</string>
+
+    <string name="candidate_delete_confirm">Remove "%1$s" from learned history?</string>
+    <string name="candidate_expand">Expand candidates</string>
+    <string name="candidate_collapse">Collapse candidates</string>
+    <string name="toolbar_menu">Quick menu</string>
+    <string name="toolbar_settings">Settings</string>
+    <string name="toolbar_theme">Cycle theme</string>
+    <string name="toolbar_one_handed">One-handed mode</string>
+</resources>

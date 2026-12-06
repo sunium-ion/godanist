@@ -1,0 +1,499 @@
+package io.github.suniumion.godanist.godan
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import kotlin.math.abs
+import kotlin.math.hypot
+
+class GodanKeyboardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : ViewGroup(context, attrs) {
+
+    var hasComposingText: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.hasComposingText = value }
+            }
+        }
+
+    var layoutStyle: GodanLayoutStyle = GodanLayoutStyle.PLUS
+        set(value) {
+            if (field != value) {
+                field = value
+                cancelInput()
+                val specs = GodanDefaultLayout.keysFor(value)
+                keyViews.forEachIndexed { idx, kv -> kv.spec = specs[idx] }
+                applyPalette()
+            }
+        }
+
+    var showPopup: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                if (!value) popup.dismiss()
+            }
+        }
+
+    var showDirectionalHints: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.showDirectionalHints = value }
+            }
+        }
+
+    var longPressTimeoutMs: Long = 300L
+    var flickSensitivityValue: Int = 100
+    var inputAllowed: () -> Boolean = { true }
+
+    var onCode: (String) -> Unit = {}
+    var onLiteral: (String) -> Unit = {}
+    var onCommand: (GodanCommand) -> Unit = {}
+    var onDeleteRepeat: (Boolean) -> Unit = {}
+    var onInteraction: () -> Unit = {}
+    var onSlotTouchFeedback: (GodanKeySpec) -> Unit = {}
+
+    private val keys: List<GodanKeySpec> = GodanDefaultLayout.keys
+    private val keyViews: List<GodanKeyView> = keys.map { GodanKeyView(context, it) }
+    private val popup = GodanFlickPopup(this)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val colWeights = floatArrayOf(0.90f, 1.05f, 1.05f, 1.05f, 0.95f)
+    private val weightSum = colWeights.sum()
+
+    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+    )
+    private var keyboardTypeface: Typeface? = null
+
+    private var activePointerId: Int? = null
+    private var activeKey: GodanKeyView? = null
+    private var activeDirection: GodanDirection = GodanDirection.CENTER
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var inSpaceDrag: Boolean = false
+    private var lastSpaceDragX: Float = 0f
+    private var inDeleteSlide: Boolean = false
+    private var lastDeleteSlideX: Float = 0f
+    private var deleteRepeatStarted: Boolean = false
+    private var cursorRepeatStarted: Boolean = false
+
+    private val deleteRepeatRunnable = Runnable {
+        val current = activeKey ?: return@Runnable
+        if ((current.spec.center.action as? GodanSlotAction.Command)?.command == GodanCommand.BACKSPACE &&
+            !inDeleteSlide && inputAllowed()
+        ) {
+            deleteRepeatStarted = true
+            popup.dismiss()
+            onDeleteRepeat(true)
+        }
+    }
+
+    private val cursorRepeatRunnable = object : Runnable {
+        override fun run() {
+            val current = activeKey ?: return
+            if (!inputAllowed() || !isCursorKey(current.spec)) return
+            cursorRepeatStarted = true
+            popup.dismiss()
+            val slot = current.spec.slotFor(activeDirection) ?: current.spec.center
+            val cmd = (slot.action as? GodanSlotAction.Command)?.command ?: return
+            onCommand(cmd)
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            mainHandler.postDelayed(this, 80L)
+        }
+    }
+
+    init {
+        isMotionEventSplittingEnabled = true
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        keyViews.forEach { addView(it) }
+        applyPalette()
+    }
+
+    fun setPalette(palette: GboardDefaultPalette.Palette) {
+        this.palette = palette
+        applyPalette()
+    }
+
+    fun setKeyboardFont(typeface: Typeface?) {
+        keyboardTypeface = typeface
+        keyViews.forEach { it.customTypeface = typeface }
+        applyPalette()
+    }
+
+    private fun applyPalette() {
+        setBackgroundColor(palette.background)
+        keyViews.forEach { kv ->
+            kv.keySurfaceColor = palette.key
+            kv.vowelSurfaceColor = palette.vowelKey
+            kv.functionSurfaceColor = palette.specialKey
+            kv.enterSurfaceColor = palette.enterKey
+            kv.keyInkColor = palette.text
+            kv.functionInkColor = palette.text
+            kv.enterInkColor = palette.enterText
+            kv.accentColor = palette.accent
+            kv.invalidate()
+        }
+        val popupSurface = ColorUtils.blendARGB(palette.key, palette.text, 0.04f)
+        popup.updateStyle(popupSurface, palette.text, palette.accent, keyboardTypeface)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
+        val innerH = (height - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
+        val rowH = innerH / GodanDefaultLayout.ROWS
+
+        for (kv in keyViews) {
+            val colW = (innerW * (colWeights[kv.spec.col] / weightSum)).toInt()
+            val h = (rowH * kv.spec.rowSpan).toInt()
+            kv.measure(
+                MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+            )
+        }
+        setMeasuredDimension(width, height)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
+        val innerH = (height - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
+        val rowH = innerH / GodanDefaultLayout.ROWS
+
+        val colStarts = FloatArray(GodanDefaultLayout.COLS)
+        var acc = paddingLeft.toFloat()
+        for (c in 0 until GodanDefaultLayout.COLS) {
+            colStarts[c] = acc
+            acc += innerW * (colWeights[c] / weightSum)
+        }
+
+        for (kv in keyViews) {
+            val left = colStarts[kv.spec.col].toInt()
+            val right = (colStarts[kv.spec.col] + innerW * (colWeights[kv.spec.col] / weightSum)).toInt()
+            val top = (paddingTop + kv.spec.row * rowH).toInt()
+            val bottom = (paddingTop + (kv.spec.row + kv.spec.rowSpan) * rowH).toInt()
+            kv.layout(left, top, right, bottom)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!inputAllowed()) {
+            cancelInput()
+            return false
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val pointerIndex = event.actionIndex
+                startPointerTracking(event.getPointerId(pointerIndex), event.getX(pointerIndex), event.getY(pointerIndex))
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val pointerIndex = event.actionIndex
+                val newPointerId = event.getPointerId(pointerIndex)
+                val newX = event.getX(pointerIndex)
+                val newY = event.getY(pointerIndex)
+                val hitNewKey = findKeyAt(newX, newY)
+                if (hitNewKey != null) {
+                    if (activeKey != null && !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted) {
+                        commitActiveKey()
+                    } else {
+                        clearActiveKeyState()
+                    }
+                    startPointerTracking(newPointerId, newX, newY)
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val pointerId = activePointerId ?: return true
+                val pointerIndex = event.findPointerIndex(pointerId)
+                if (pointerIndex < 0) return true
+                handleMove(event.getX(pointerIndex), event.getY(pointerIndex))
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                val pointerId = event.getPointerId(event.actionIndex)
+                if (pointerId == activePointerId) {
+                    finishActivePointer()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val pointerId = event.getPointerId(event.actionIndex)
+                if (pointerId == activePointerId) {
+                    finishActivePointer()
+                } else {
+                    clearActiveKeyState()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                cancelInput()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun startPointerTracking(pointerId: Int, x: Float, y: Float) {
+        val hitKey = findKeyAt(x, y) ?: return
+        onInteraction()
+        activePointerId = pointerId
+        activeKey = hitKey
+        activeDirection = GodanDirection.CENTER
+        downX = x
+        downY = y
+        inSpaceDrag = false
+        lastSpaceDragX = x
+        inDeleteSlide = false
+        lastDeleteSlideX = x
+        deleteRepeatStarted = false
+        cursorRepeatStarted = false
+
+        hitKey.isKeyPressed = true
+        hitKey.activeDirection = GodanDirection.CENTER
+        onSlotTouchFeedback(hitKey.spec)
+        updatePopupForActiveKey()
+
+        val cmd = (hitKey.spec.center.action as? GodanSlotAction.Command)?.command
+        if (cmd == GodanCommand.BACKSPACE) {
+            mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
+        } else if (isCursorKey(hitKey.spec)) {
+            mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
+        }
+    }
+
+    private fun handleMove(x: Float, y: Float) {
+        val key = activeKey ?: return
+        val cmd = (key.spec.center.action as? GodanSlotAction.Command)?.command
+        val dx = x - downX
+        val dy = y - downY
+
+        if (cmd == GodanCommand.SPACE) {
+            if (!inSpaceDrag && abs(dx) >= dp(14f)) {
+                inSpaceDrag = true
+                lastSpaceDragX = x
+                popup.dismiss()
+            }
+            if (inSpaceDrag) {
+                val step = dp(14f)
+                while (x - lastSpaceDragX >= step) {
+                    onCommand(GodanCommand.CURSOR_RIGHT)
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    lastSpaceDragX += step
+                }
+                while (lastSpaceDragX - x >= step) {
+                    onCommand(GodanCommand.CURSOR_LEFT)
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    lastSpaceDragX -= step
+                }
+            }
+            return
+        }
+
+        if (cmd == GodanCommand.BACKSPACE) {
+            if (!inDeleteSlide && dx <= -dp(20f)) {
+                mainHandler.removeCallbacks(deleteRepeatRunnable)
+                if (deleteRepeatStarted) {
+                    onDeleteRepeat(false)
+                    deleteRepeatStarted = false
+                }
+                inDeleteSlide = true
+                lastDeleteSlideX = x
+                popup.dismiss()
+                onCommand(GodanCommand.BACKSPACE)
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            if (inDeleteSlide) {
+                val step = dp(18f)
+                while (lastDeleteSlideX - x >= step) {
+                    onCommand(GodanCommand.BACKSPACE)
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    lastDeleteSlideX -= step
+                }
+            }
+            return
+        }
+
+        val resolvedDirection = resolveDirection(key.spec, dx, dy)
+        if (resolvedDirection != activeDirection) {
+            activeDirection = resolvedDirection
+            key.activeDirection = resolvedDirection
+            updatePopupForActiveKey()
+        }
+    }
+
+    private fun resolveDirection(spec: GodanKeySpec, dx: Float, dy: Float): GodanDirection {
+        val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
+        val threshold = dp(26f) * scale
+        if (hypot(dx, dy) < threshold) {
+            return GodanDirection.CENTER
+        }
+
+        val modifierActive = !spec.isDynamicGlobeMod || hasComposingText
+        fun hasActiveSlot(dir: GodanDirection): Boolean {
+            if (dir == GodanDirection.CENTER) return true
+            return modifierActive && spec.slotFor(dir) != null
+        }
+
+        val primary = if (abs(dx) >= abs(dy)) {
+            if (dx < 0f) GodanDirection.LEFT else GodanDirection.RIGHT
+        } else {
+            if (dy < 0f) GodanDirection.UP else GodanDirection.DOWN
+        }
+
+        if (hasActiveSlot(primary)) {
+            return primary
+        }
+
+        val horizThreshold = threshold * 1.15f
+        if (dx <= -horizThreshold && hasActiveSlot(GodanDirection.LEFT)) {
+            return GodanDirection.LEFT
+        }
+        if (dx >= horizThreshold && hasActiveSlot(GodanDirection.RIGHT)) {
+            return GodanDirection.RIGHT
+        }
+        return GodanDirection.CENTER
+    }
+
+    private fun updatePopupForActiveKey() {
+        if (!showPopup) {
+            popup.dismiss()
+            return
+        }
+        val key = activeKey ?: run {
+            popup.dismiss()
+            return
+        }
+        if (key.spec.isDynamicGlobeMod && !hasComposingText) {
+            popup.dismiss()
+            return
+        }
+        val slot = key.spec.slotFor(activeDirection) ?: key.spec.center
+        val isUtilityTapOnly = activeDirection == GodanDirection.CENTER &&
+            slot.action is GodanSlotAction.Command &&
+            !isCursorKey(key.spec)
+        if (isUtilityTapOnly) {
+            popup.dismiss()
+            return
+        }
+        val text = if (key.spec.isDynamicGlobeMod && activeDirection == GodanDirection.CENTER) {
+            "゛゜"
+        } else {
+            slot.popup
+        }
+        popup.show(key, text, activeDirection != GodanDirection.CENTER)
+    }
+
+    private fun finishActivePointer() {
+        val shouldCommit = !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted
+        if (shouldCommit) {
+            commitActiveKey()
+        } else {
+            clearActiveKeyState()
+        }
+    }
+
+    private fun commitActiveKey() {
+        val key = activeKey ?: run {
+            clearActiveKeyState()
+            return
+        }
+        val dir = activeDirection
+        clearActiveKeyState()
+
+        if (key.spec.isDynamicGlobeMod && !hasComposingText) {
+            onCommand(GodanCommand.SHOW_IME_PICKER)
+            return
+        }
+
+        val slot = key.spec.slotFor(dir) ?: key.spec.center
+        when (val action = slot.action) {
+            is GodanSlotAction.Code -> onCode(action.code)
+            is GodanSlotAction.Literal -> onLiteral(action.text)
+            is GodanSlotAction.Command -> onCommand(action.command)
+            GodanSlotAction.DynamicGlobeOrModifier -> {
+                if (hasComposingText) {
+                    onCode("*")
+                } else {
+                    onCommand(GodanCommand.SHOW_IME_PICKER)
+                }
+            }
+        }
+    }
+
+    fun cancelInput() {
+        clearActiveKeyState()
+    }
+
+    private fun clearActiveKeyState() {
+        mainHandler.removeCallbacks(deleteRepeatRunnable)
+        mainHandler.removeCallbacks(cursorRepeatRunnable)
+        if (deleteRepeatStarted) {
+            deleteRepeatStarted = false
+            onDeleteRepeat(false)
+        }
+        activeKey?.let {
+            it.isKeyPressed = false
+            it.activeDirection = GodanDirection.CENTER
+        }
+        activePointerId = null
+        activeKey = null
+        activeDirection = GodanDirection.CENTER
+        inSpaceDrag = false
+        inDeleteSlide = false
+        deleteRepeatStarted = false
+        cursorRepeatStarted = false
+        popup.dismiss()
+    }
+
+    private fun findKeyAt(x: Float, y: Float): GodanKeyView? {
+        for (kv in keyViews) {
+            if (x >= kv.left && x < kv.right && y >= kv.top && y < kv.bottom) {
+                return kv
+            }
+        }
+        return null
+    }
+
+    private fun isCursorKey(spec: GodanKeySpec): Boolean {
+        val cmd = (spec.center.action as? GodanSlotAction.Command)?.command
+        return cmd == GodanCommand.CURSOR_LEFT || cmd == GodanCommand.CURSOR_RIGHT
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) cancelInput()
+    }
+
+    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) cancelInput()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelInput()
+        super.onDetachedFromWindow()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+}

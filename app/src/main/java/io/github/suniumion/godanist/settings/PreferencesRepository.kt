@@ -1,0 +1,117 @@
+package io.github.suniumion.godanist.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.suniumion.godanist.godan.GodanLayoutStyle
+
+enum class JapaneseKeyboardMode(val prefValue: String) {
+    GODAN("godan"),
+    ROMAJI_QWERTY("romaji_qwerty");
+
+    companion object {
+        fun fromPref(value: String?): JapaneseKeyboardMode =
+            entries.firstOrNull { it.prefValue == value } ?: GODAN
+    }
+}
+
+enum class ThemeMode(val prefValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromPref(value: String?): ThemeMode =
+            entries.firstOrNull { it.prefValue == value } ?: SYSTEM
+    }
+}
+
+enum class OneHandedMode(val prefValue: String) {
+    OFF("off"),
+    LEFT("left"),
+    RIGHT("right");
+
+    companion object {
+        fun fromPref(value: String?): OneHandedMode =
+            entries.firstOrNull { it.prefValue == value } ?: OFF
+    }
+}
+
+class PreferencesRepository(context: Context) {
+    val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var japaneseKeyboard: JapaneseKeyboardMode
+        get() = JapaneseKeyboardMode.fromPref(prefs.getString(KEY_JAPANESE_KEYBOARD, null))
+        set(value) = prefs.edit().putString(KEY_JAPANESE_KEYBOARD, value.prefValue).apply()
+
+    var godanLayoutStyle: GodanLayoutStyle
+        get() = when (prefs.getString(KEY_GODAN_LAYOUT_STYLE, null)) {
+            "original" -> GodanLayoutStyle.ORIGINAL
+            else -> GodanLayoutStyle.PLUS
+        }
+        set(value) = prefs.edit().putString(
+            KEY_GODAN_LAYOUT_STYLE,
+            if (value == GodanLayoutStyle.ORIGINAL) "original" else "plus",
+        ).apply()
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.fromPref(prefs.getString(KEY_THEME_MODE, null))
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value.prefValue).apply()
+
+    var oneHandedMode: OneHandedMode
+        get() = OneHandedMode.fromPref(prefs.getString(KEY_ONE_HANDED_MODE, null))
+        set(value) = prefs.edit().putString(KEY_ONE_HANDED_MODE, value.prefValue).apply()
+
+    var keySoundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SOUND, false)
+        set(value) = prefs.edit().putBoolean(KEY_SOUND, value).apply()
+
+    var vibrationEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VIBRATION, true)
+        set(value) = prefs.edit().putBoolean(KEY_VIBRATION, value).apply()
+
+    var showPopup: Boolean
+        get() = prefs.getBoolean(KEY_POPUP, true)
+        set(value) = prefs.edit().putBoolean(KEY_POPUP, value).apply()
+
+    var showFlickGuide: Boolean
+        get() = prefs.getBoolean(KEY_FLICK_GUIDE, true)
+        set(value) = prefs.edit().putBoolean(KEY_FLICK_GUIDE, value).apply()
+
+    var showQwertyNumberRow: Boolean
+        get() = prefs.getBoolean(KEY_QWERTY_NUMBER_ROW, false)
+        set(value) = prefs.edit().putBoolean(KEY_QWERTY_NUMBER_ROW, value).apply()
+
+    var useHalfWidthSpace: Boolean
+        get() = prefs.getBoolean(KEY_HALF_WIDTH_SPACE, false)
+        set(value) = prefs.edit().putBoolean(KEY_HALF_WIDTH_SPACE, value).apply()
+
+    var keyboardHeightScale: Int
+        get() = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(85, 120)
+        set(value) = prefs.edit().putInt(KEY_HEIGHT_SCALE, value.coerceIn(85, 120)).apply()
+
+    var userDictionaryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_USER_DICT_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_USER_DICT_ENABLED, value).apply()
+
+    var learningEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LEARNING_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_LEARNING_ENABLED, value).apply()
+
+    companion object {
+        private const val PREFS_NAME = "godanist_prefs"
+        const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
+        const val KEY_GODAN_LAYOUT_STYLE = "godan_layout_style"
+        const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_ONE_HANDED_MODE = "one_handed_mode"
+        const val KEY_SOUND = "key_sound"
+        const val KEY_VIBRATION = "key_vibration"
+        const val KEY_POPUP = "show_popup"
+        const val KEY_FLICK_GUIDE = "show_flick_guide"
+        const val KEY_QWERTY_NUMBER_ROW = "qwerty_number_row"
+        const val KEY_HALF_WIDTH_SPACE = "half_width_space"
+        const val KEY_HEIGHT_SCALE = "keyboard_height_scale"
+        const val KEY_USER_DICT_ENABLED = "user_dictionary_enabled"
+        const val KEY_LEARNING_ENABLED = "learning_enabled"
+    }
+}

@@ -1,0 +1,12 @@
+<resources>
+    <string name="godan_title">Godan</string>
+    <string name="godan_undo">Undo</string>
+    <string name="godan_backspace">Delete</string>
+    <string name="godan_cursor_left">Cursor left</string>
+    <string name="godan_cursor_right">Cursor right</string>
+    <string name="godan_symbol_layer">Symbols</string>
+    <string name="godan_mode_switch">Switch Japanese and English</string>
+    <string name="godan_space">Space or convert</string>
+    <string name="godan_enter">Enter or commit</string>
+    <string name="godan_globe_mod">Switch keyboard or modifier</string>
+</resources>
