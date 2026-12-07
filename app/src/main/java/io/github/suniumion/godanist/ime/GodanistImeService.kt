@@ -69,13 +69,7 @@ class GodanistImeService : InputMethodService(),
     private var activeLayer: ActiveLayer = ActiveLayer.GODAN
     private var layerBeforeSymbols: ActiveLayer = ActiveLayer.GODAN
     private var isJapaneseMode: Boolean = true
-    private var hasPreeditInEditor: Boolean = false
-
-    // Tracks expected cursor positions after our own InputConnection mutations so
-    // asynchronous onUpdateSelection callbacks from our own commits do not wipe ZeroQuery.
-    private var expectedSelStart: Int = -1
-    private var expectedSelEnd: Int = -1
-    private var ignoreNextSelectionUpdates: Int = 0
+    private val editorSync = ImeEditorSync()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var deleteRepeatRunnable: Runnable? = null
@@ -86,7 +80,7 @@ class GodanistImeService : InputMethodService(),
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
 
         val palette = resolveCurrentPalette()
-        mozc = MozcSessionManager(this, highlightColor = palette.candidateHighlight).apply {
+        mozc = MozcSessionManager.getInstance(this).apply {
             onSnapshot = ::applyMozcSnapshot
             initializeAsync()
         }
@@ -137,7 +131,7 @@ class GodanistImeService : InputMethodService(),
         godanView = GodanKeyboardView(this).apply {
             onCode = { code ->
                 performKeyFeedback()
-                mozc.sendGodanCode(code, currentPrecedingText())
+                mozc.sendGodanCode(code, precedingTextIfStartingComposition())
             }
             onLiteral = { literal ->
                 performKeyFeedback()
@@ -152,7 +146,7 @@ class GodanistImeService : InputMethodService(),
             onChar = { ch ->
                 performKeyFeedback()
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
-                    mozc.sendChar(ch, currentPrecedingText())
+                    mozc.sendChar(ch, precedingTextIfStartingComposition())
                 } else {
                     commitLiteralText(ch.toString())
                 }
@@ -199,10 +193,8 @@ class GodanistImeService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        hasPreeditInEditor = false
-        expectedSelStart = info?.initialSelStart ?: -1
-        expectedSelEnd = info?.initialSelEnd ?: -1
-        ignoreNextSelectionUpdates = 0
+        mozc.onSnapshot = ::applyMozcSnapshot
+        editorSync.onStartInput(info)
 
         val isPasswordOrIncognito = isIncognitoEditor(info)
         mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isPasswordOrIncognito)
@@ -222,7 +214,7 @@ class GodanistImeService : InputMethodService(),
         super.onCurrentInputMethodSubtypeChanged(newSubtype)
         val locale = newSubtype?.locale.orEmpty()
         isJapaneseMode = !locale.startsWith("en", ignoreCase = true)
-        mozc.resetContext()
+        finishAndResetComposition()
         syncLayerWithLanguageMode()
     }
 
@@ -230,7 +222,7 @@ class GodanistImeService : InputMethodService(),
         super.onFinishInputView(finishingInput)
         setDeleteRepeat(false)
         mozc.syncData()
-        hasPreeditInEditor = false
+        editorSync.clearComposingFlag()
         if (::godanView.isInitialized) godanView.hasComposingText = false
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
@@ -245,37 +237,28 @@ class GodanistImeService : InputMethodService(),
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-
-        if (ignoreNextSelectionUpdates > 0 &&
-            newSelStart == expectedSelStart &&
-            newSelEnd == expectedSelEnd
-        ) {
-            ignoreNextSelectionUpdates--
-            return
-        }
-
-        if (newSelStart == expectedSelStart && newSelEnd == expectedSelEnd) {
-            return
-        }
-
-        expectedSelStart = newSelStart
-        expectedSelEnd = newSelEnd
-
-        if (hasPreeditInEditor || newSelStart != newSelEnd) {
-            hasPreeditInEditor = false
-            mozc.resetContext()
-            if (::godanView.isInitialized) godanView.hasComposingText = false
-            if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
-            if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
-            return
-        }
-
-        if (isJapaneseMode && newSelStart == newSelEnd && !isIncognitoEditor(currentInputEditorInfo)) {
-            val preceding = currentPrecedingText()
-            if (preceding.isNotEmpty()) {
-                mozc.requestNextWordPrediction(preceding)
-            } else if (::candidateBar.isInitialized) {
-                candidateBar.submitCandidates(emptyList())
+        when (editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
+            ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT -> return
+            ImeEditorSync.SelectionAction.RESET_ACTIVE_COMPOSITION -> {
+                currentInputConnection?.finishComposingText()
+                mozc.revertAndReset()
+                if (::godanView.isInitialized) godanView.hasComposingText = false
+                if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
+                if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+            }
+            ImeEditorSync.SelectionAction.CLEAR_SELECTION_NON_EMPTY -> {
+                mozc.resetContext()
+                if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+            }
+            ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
+                if (isJapaneseMode && !isIncognitoEditor(currentInputEditorInfo)) {
+                    val preceding = currentPrecedingText()
+                    if (preceding.isNotEmpty()) {
+                        mozc.requestNextWordPrediction(preceding)
+                    } else if (::candidateBar.isInitialized) {
+                        candidateBar.submitCandidates(emptyList())
+                    }
+                }
             }
         }
     }
@@ -283,6 +266,7 @@ class GodanistImeService : InputMethodService(),
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         applyAllPreferences()
         if (key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && isJapaneseMode && activeLayer != ActiveLayer.SYMBOLS) {
+            finishAndResetComposition()
             syncLayerWithLanguageMode()
         }
     }
@@ -295,7 +279,8 @@ class GodanistImeService : InputMethodService(),
     override fun onDestroy() {
         setDeleteRepeat(false)
         prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
-        mozc.shutdown()
+        mozc.onSnapshot = null
+        mozc.syncData()
         super.onDestroy()
     }
 
@@ -307,14 +292,31 @@ class GodanistImeService : InputMethodService(),
             }
             GodanCommand.BACKSPACE -> {
                 performKeyFeedback()
-                mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+                if (editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+                } else {
+                    performEditorBackspace()
+                }
             }
-            GodanCommand.CURSOR_LEFT -> mozc.sendSpecialKey(SpecialKey.LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
-            GodanCommand.CURSOR_RIGHT -> mozc.sendSpecialKey(SpecialKey.RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
+            GodanCommand.CURSOR_LEFT -> {
+                if (editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
+                } else {
+                    moveEditorCursor(-1)
+                }
+            }
+            GodanCommand.CURSOR_RIGHT -> {
+                if (editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
+                } else {
+                    moveEditorCursor(+1)
+                }
+            }
             GodanCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
             GodanCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
             GodanCommand.SYMBOL_LAYER -> {
                 performKeyFeedback()
+                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
@@ -325,11 +327,19 @@ class GodanistImeService : InputMethodService(),
             }
             GodanCommand.SPACE -> {
                 performKeyFeedback()
-                mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
+                if (editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
+                } else {
+                    commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
+                }
             }
             GodanCommand.ENTER -> {
                 performKeyFeedback()
-                mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
+                if (editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
+                } else {
+                    performEditorEnter()
+                }
             }
             GodanCommand.SHOW_IME_PICKER -> {
                 performKeyFeedback()
@@ -342,7 +352,7 @@ class GodanistImeService : InputMethodService(),
         when (cmd) {
             QwertyCommand.BACKSPACE -> {
                 performKeyFeedback()
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
+                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
                 } else {
                     performEditorBackspace()
@@ -350,7 +360,7 @@ class GodanistImeService : InputMethodService(),
             }
             QwertyCommand.ENTER -> {
                 performKeyFeedback()
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && hasPreeditInEditor) {
+                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
                 } else {
                     performEditorEnter()
@@ -358,14 +368,15 @@ class GodanistImeService : InputMethodService(),
             }
             QwertyCommand.SPACE -> {
                 performKeyFeedback()
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
+                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
                 } else {
-                    commitLiteralText(" ")
+                    commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
                 }
             }
             QwertyCommand.SYMBOL_LAYER -> {
                 performKeyFeedback()
+                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
@@ -379,15 +390,15 @@ class GodanistImeService : InputMethodService(),
                 showInputMethodPicker()
             }
             QwertyCommand.CURSOR_LEFT -> {
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && hasPreeditInEditor) {
-                    mozc.sendSpecialKey(SpecialKey.LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
+                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
                 } else {
                     moveEditorCursor(-1)
                 }
             }
             QwertyCommand.CURSOR_RIGHT -> {
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && hasPreeditInEditor) {
-                    mozc.sendSpecialKey(SpecialKey.RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
+                if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
                 } else {
                     moveEditorCursor(+1)
                 }
@@ -420,32 +431,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun applyMozcSnapshot(snapshot: MozcUiSnapshot) {
-        val ic = currentInputConnection
-        if (ic != null) {
-            ic.beginBatchEdit()
-            try {
-                if (snapshot.deletePrecedingLength > 0) {
-                    ic.deleteSurroundingText(snapshot.deletePrecedingLength, 0)
-                    advanceExpectedSelection(-snapshot.deletePrecedingLength)
-                }
-                val committed = snapshot.committedText
-                if (!committed.isNullOrEmpty()) {
-                    ic.commitText(committed, 1)
-                    advanceExpectedSelection(committed.length)
-                }
-                val preedit = snapshot.preeditText
-                if (preedit != null && preedit.isNotEmpty()) {
-                    ic.setComposingText(preedit, 1)
-                    hasPreeditInEditor = true
-                } else if (hasPreeditInEditor) {
-                    ic.setComposingText("", 1)
-                    ic.finishComposingText()
-                    hasPreeditInEditor = false
-                }
-            } finally {
-                ic.endBatchEdit()
-            }
-        }
+        editorSync.applyMozcSnapshot(currentInputConnection, snapshot)
 
         if (::godanView.isInitialized) {
             godanView.hasComposingText = snapshot.hasPreedit
@@ -471,34 +457,42 @@ class GodanistImeService : InputMethodService(),
 
     private fun commitLiteralText(text: String) {
         val ic = currentInputConnection ?: return
-        if (hasPreeditInEditor) {
+        if (editorSync.hasPreeditInEditor) {
+            ic.finishComposingText()
+            editorSync.clearComposingFlag()
+            mozc.revertAndReset()
+        } else {
             mozc.resetContext()
-            hasPreeditInEditor = false
         }
         ic.beginBatchEdit()
         try {
             ic.commitText(text, 1)
-            advanceExpectedSelection(text.length)
+            editorSync.recordLiteralCommit(text.length)
         } finally {
             ic.endBatchEdit()
         }
         if (::godanView.isInitialized) godanView.hasComposingText = false
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
+        if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
     }
 
     private fun performEditorBackspace() {
         val ic = currentInputConnection ?: return
+        mozc.resetContext()
+        if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
             return
         }
         ic.deleteSurroundingText(1, 0)
-        advanceExpectedSelection(-1)
+        editorSync.recordLiteralBackspace(1)
     }
 
     private fun performEditorEnter() {
         val ic = currentInputConnection ?: return
+        mozc.resetContext()
+        if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         val info = currentInputEditorInfo
         val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val isMultiLine = info != null &&
@@ -514,9 +508,22 @@ class GodanistImeService : InputMethodService(),
         sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
     }
 
+    private fun finishAndResetComposition() {
+        if (editorSync.hasPreeditInEditor) {
+            currentInputConnection?.finishComposingText()
+            editorSync.clearComposingFlag()
+            mozc.revertAndReset()
+        } else {
+            mozc.resetContext()
+        }
+        if (::godanView.isInitialized) godanView.hasComposingText = false
+        if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
+        if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+    }
+
     private fun toggleLanguageMode() {
+        finishAndResetComposition()
         isJapaneseMode = !isJapaneseMode
-        mozc.resetContext()
         syncLayerWithLanguageMode()
     }
 
@@ -633,7 +640,7 @@ class GodanistImeService : InputMethodService(),
         if (!active) return
         val runnable = object : Runnable {
             override fun run() {
-                if (activeLayer == ActiveLayer.GODAN) {
+                if (activeLayer == ActiveLayer.GODAN && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
                 } else {
                     performEditorBackspace()
@@ -681,17 +688,11 @@ class GodanistImeService : InputMethodService(),
         dialog.show()
     }
 
+    private fun precedingTextIfStartingComposition(): String =
+        if (editorSync.hasPreeditInEditor) "" else currentPrecedingText()
+
     private fun currentPrecedingText(): String =
         currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
-
-    private fun advanceExpectedSelection(delta: Int) {
-        if (expectedSelStart >= 0 && expectedSelEnd >= 0) {
-            val next = (expectedSelEnd + delta).coerceAtLeast(0)
-            expectedSelStart = next
-            expectedSelEnd = next
-            ignoreNextSelectionUpdates = (ignoreNextSelectionUpdates + 1).coerceAtMost(4)
-        }
-    }
 
     private fun isIncognitoEditor(info: EditorInfo?): Boolean {
         if (info == null) return false

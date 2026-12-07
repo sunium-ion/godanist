@@ -22,7 +22,7 @@ class MozcEngineIntegrationTest {
     @Before
     fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        mozc = MozcSessionManager(context)
+        mozc = MozcSessionManager.getInstance(context)
         val version = mozc.initializeSync()
         assertFalse("Mozc data version should not be empty (minimal fallback?)", version.isBlank())
         mozc.setInputModeSync(SpecialRomanjiTable.GODAN_TO_HIRAGANA, CompositionMode.HIRAGANA)
@@ -32,7 +32,7 @@ class MozcEngineIntegrationTest {
 
     @After
     fun tearDown() {
-        mozc.shutdown()
+        mozc.resetContext()
     }
 
     @Test

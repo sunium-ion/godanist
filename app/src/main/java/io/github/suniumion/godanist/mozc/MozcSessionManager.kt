@@ -52,7 +52,7 @@ data class MozcUiSnapshot(
     }
 }
 
-class MozcSessionManager(
+class MozcSessionManager internal constructor(
     context: Context,
     private val highlightColor: Int = 0x558AB4F8,
 ) {
@@ -67,6 +67,7 @@ class MozcSessionManager(
     private var currentCompositionMode: CompositionMode = CompositionMode.HIRAGANA
     private var currentIncognito: Boolean = false
     private var lastPendingTailAscii: String = ""
+    private var modeInitialized: Boolean = false
 
     @Volatile
     var onSnapshot: ((MozcUiSnapshot) -> Unit)? = null
@@ -89,48 +90,46 @@ class MozcSessionManager(
 
     fun setInputMode(table: SpecialRomanjiTable, compositionMode: CompositionMode = CompositionMode.HIRAGANA) {
         executor.execute {
-            ensureSessionLocked()
-            if (currentTable != table) {
-                currentTable = table
-                applyRequestLocked()
-            }
-            if (currentCompositionMode != compositionMode) {
-                currentCompositionMode = compositionMode
-                evalRawLocked(
-                    Input.newBuilder()
-                        .setType(Input.CommandType.SEND_COMMAND)
-                        .setId(sessionId)
-                        .setCommand(
-                            SessionCommand.newBuilder()
-                                .setType(SessionCommand.CommandType.SWITCH_COMPOSITION_MODE)
-                                .setCompositionMode(compositionMode),
-                        ),
-                )
-            }
+            setInputModeLocked(table, compositionMode)
         }
     }
 
     fun setInputModeSync(table: SpecialRomanjiTable, compositionMode: CompositionMode = CompositionMode.HIRAGANA) {
         executor.submit {
-            ensureSessionLocked()
-            if (currentTable != table) {
-                currentTable = table
-                applyRequestLocked()
-            }
-            if (currentCompositionMode != compositionMode) {
-                currentCompositionMode = compositionMode
-                evalRawLocked(
-                    Input.newBuilder()
-                        .setType(Input.CommandType.SEND_COMMAND)
-                        .setId(sessionId)
-                        .setCommand(
-                            SessionCommand.newBuilder()
-                                .setType(SessionCommand.CommandType.SWITCH_COMPOSITION_MODE)
-                                .setCompositionMode(compositionMode),
-                        ),
-                )
-            }
+            setInputModeLocked(table, compositionMode)
         }.get()
+    }
+
+    private fun setInputModeLocked(table: SpecialRomanjiTable, compositionMode: CompositionMode) {
+        ensureSessionLocked()
+        if (!modeInitialized || currentTable != table) {
+            currentTable = table
+            applyRequestLocked()
+        }
+        if (!modeInitialized || currentCompositionMode != compositionMode) {
+            currentCompositionMode = compositionMode
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.TURN_ON_IME)
+                            .setCompositionMode(compositionMode),
+                    ),
+            )
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.SWITCH_COMPOSITION_MODE)
+                            .setCompositionMode(compositionMode),
+                    ),
+            )
+            modeInitialized = true
+        }
     }
 
     fun updateConfig(incognitoMode: Boolean) {
@@ -221,6 +220,31 @@ class MozcSessionManager(
         }
     }
 
+    fun revertAndReset() {
+        executor.execute {
+            ensureSessionLocked()
+            lastPendingTailAscii = ""
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.REVERT),
+                    ),
+            )
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.RESET_CONTEXT),
+                    ),
+            )
+        }
+    }
+
     fun syncData() {
         executor.execute {
             if (sessionId != 0L) {
@@ -284,6 +308,24 @@ class MozcSessionManager(
         sessionId = createOut.id
         applyRequestLocked()
         applyConfigLocked()
+        if (!modeInitialized) {
+            val initialMode = if (currentCompositionMode == CompositionMode.DIRECT) {
+                CompositionMode.HIRAGANA
+            } else {
+                currentCompositionMode
+            }
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.TURN_ON_IME)
+                            .setCompositionMode(initialMode),
+                    ),
+            )
+            modeInitialized = true
+        }
     }
 
     private fun applyRequestLocked() {
@@ -308,6 +350,7 @@ class MozcSessionManager(
 
     private fun applyConfigLocked() {
         val cfg = Config.newBuilder()
+            .setSessionKeymap(Config.SessionKeymap.MOBILE)
             .setIncognitoMode(currentIncognito)
             .setUseDictionarySuggest(true)
             .setUseHistorySuggest(!currentIncognito)
@@ -503,6 +546,14 @@ class MozcSessionManager(
     }
 
     companion object {
+        @Volatile
+        private var instance: MozcSessionManager? = null
+
+        fun getInstance(context: Context): MozcSessionManager =
+            instance ?: synchronized(this) {
+                instance ?: MozcSessionManager(context.applicationContext).also { instance = it }
+            }
+
         internal fun extractPendingTailAscii(rawPreedit: String): String {
             if (rawPreedit.isEmpty()) return ""
             var i = rawPreedit.length

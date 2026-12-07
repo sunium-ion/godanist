@@ -186,7 +186,16 @@ class QwertyKeyboardView @JvmOverloads constructor(
             })
         }
         newRows.add("qwertyuiop".map { ch -> KeySpec(KeyAction.CharKey(ch), ch.toString()) })
-        newRows.add("asdfghjkl".map { ch -> KeySpec(KeyAction.CharKey(ch), ch.toString()) })
+        newRows.add(
+            buildList {
+                for (ch in "asdfghjkl") {
+                    add(KeySpec(KeyAction.CharKey(ch), ch.toString()))
+                }
+                if (mode == QwertyMode.ROMAJI_JAPANESE) {
+                    add(KeySpec(KeyAction.CharKey('-', '-'), "ー"))
+                }
+            },
+        )
         newRows.add(buildList {
             add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHIFT), "⇧", weight = 1.45f, isSpecial = true))
             for (ch in "zxcvbnm") {
@@ -199,7 +208,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             add(KeySpec(KeyAction.CmdKey(QwertyCommand.MODE_SWITCH), if (mode == QwertyMode.ENGLISH) "aあ" else "あa", weight = 1.05f, isSpecial = true))
             add(
                 if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                    KeySpec(KeyAction.CharKey('-', '-'), "ー", weight = 0.95f)
+                    KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.95f)
                 } else {
                     KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.95f)
                 },
@@ -406,7 +415,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         clearActiveState()
         when (val action = kv.spec.action) {
             is KeyAction.CharKey -> {
-                val ch = if (shiftState != ShiftState.OFF && mode == QwertyMode.ENGLISH) {
+                val ch = if (shiftState != ShiftState.OFF) {
                     action.upper
                 } else {
                     action.lower
@@ -455,7 +464,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private fun showKeyPopup(kv: QwertyKeyView) {
         if (!showPopup || !kv.isAttachedToWindow || !isAttachedToWindow) return
         val action = kv.spec.action as? KeyAction.CharKey ?: return
-        val label = if (shiftState != ShiftState.OFF && mode == QwertyMode.ENGLISH) {
+        val label = if (shiftState != ShiftState.OFF) {
             action.upper.toString()
         } else {
             kv.spec.label
@@ -523,7 +532,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             rect.set(padX, padY, w - padX, h - padY)
 
             val isShiftActive = (spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.SHIFT &&
-                shiftState != ShiftState.OFF && mode == QwertyMode.ENGLISH
+                shiftState != ShiftState.OFF
             val baseColor = when {
                 spec.isEnter -> palette.enterKey
                 isShiftActive -> palette.accent
@@ -562,7 +571,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 (spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.SHIFT -> {
                     if (shiftState == ShiftState.CAPS) "⇪" else "⇧"
                 }
-                spec.action is KeyAction.CharKey && mode == QwertyMode.ENGLISH && shiftState != ShiftState.OFF -> {
+                spec.action is KeyAction.CharKey && shiftState != ShiftState.OFF -> {
                     spec.action.upper.toString()
                 }
                 else -> spec.label

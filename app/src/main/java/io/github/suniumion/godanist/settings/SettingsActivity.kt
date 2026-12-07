@@ -73,7 +73,7 @@ class SettingsActivity : AppCompatActivity() {
 
         prefs = PreferencesRepository(this)
         userDictStore = UserDictionaryStore(MozcDataInitializer.userDictionaryFile(this))
-        mozc = MozcSessionManager(this).apply { initializeAsync() }
+        mozc = MozcSessionManager.getInstance(this).apply { initializeAsync() }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -123,7 +123,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        mozc.shutdown()
+        mozc.syncData()
         super.onDestroy()
     }
 
