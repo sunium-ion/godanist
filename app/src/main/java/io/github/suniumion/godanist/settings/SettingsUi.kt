@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.annotation.AttrRes
 import androidx.appcompat.R as AppCompatR
@@ -16,6 +15,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.R as MaterialR
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 
 internal object SettingsUi {
     fun buildScrollContainer(context: Context): Pair<NestedScrollView, LinearLayout> {
@@ -90,7 +91,7 @@ internal object SettingsUi {
         val context = container.context
         val row = createSelectableRowContainer(context)
         addTextColumn(row, title, summary)
-        val toggle = SwitchCompat(context).apply {
+        val toggle = MaterialSwitch(context).apply {
             isChecked = initialChecked
             isClickable = false
             isFocusable = false
@@ -152,29 +153,26 @@ internal object SettingsUi {
         header.addView(titleView)
         header.addView(valueView)
 
-        val seekBar = SeekBar(context).apply {
-            this.max = max - min
-            progress = (initial - min).coerceIn(0, max - min)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val value = min + progress
-                    valueView.text = formatValue(value)
-                    if (fromUser) onValueChanged(value)
-                }
-
-                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
-            })
+        val slider = Slider(context).apply {
+            valueFrom = min.toFloat()
+            valueTo = max.toFloat()
+            stepSize = 1f
+            value = initial.coerceIn(min, max).toFloat()
+            addOnChangeListener { _, value, fromUser ->
+                val intVal = value.toInt()
+                valueView.text = formatValue(intVal)
+                if (fromUser) onValueChanged(intVal)
+            }
         }
 
         box.addView(header)
         box.addView(
-            seekBar,
+            slider,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(context, 6)
+                topMargin = dp(context, 4)
             },
         )
         container.addView(box)

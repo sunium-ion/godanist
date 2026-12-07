@@ -1,0 +1,240 @@
+package io.github.suniumion.godanist.theme
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+
+/**
+ * Crisp Canvas-drawn Gboard-style vector icons shared across Godan, QWERTY, and Symbol keyboards.
+ */
+object KeyboardKeyIcons {
+
+    fun drawBackspace(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        val left = cx - r * 1.12f
+        val right = cx + r * 1.05f
+        val top = cy - r * 0.72f
+        val bottom = cy + r * 0.72f
+        val neck = left + r * 0.56f
+
+        path.reset()
+        path.moveTo(left, cy)
+        path.lineTo(neck, top)
+        path.lineTo(right, top)
+        path.lineTo(right, bottom)
+        path.lineTo(neck, bottom)
+        path.close()
+        canvas.drawPath(path, paint)
+
+        val xCx = (neck + right) * 0.5f
+        val xr = r * 0.30f
+        canvas.drawLine(xCx - xr, cy - xr, xCx + xr, cy + xr, paint)
+        canvas.drawLine(xCx - xr, cy + xr, xCx + xr, cy - xr, paint)
+    }
+
+    fun drawGlobe(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        canvas.drawCircle(cx, cy, r, paint)
+        canvas.drawOval(cx - r * 0.46f, cy - r, cx + r * 0.46f, cy + r, paint)
+        canvas.drawLine(cx - r, cy, cx + r, cy, paint)
+        val latY = r * 0.48f
+        val latHalfW = kotlin.math.sqrt((r * r - latY * latY).coerceAtLeast(0f))
+        canvas.drawLine(cx - latHalfW, cy - latY, cx + latHalfW, cy - latY, paint)
+        canvas.drawLine(cx - latHalfW, cy + latY, cx + latHalfW, cy + latY, paint)
+    }
+
+    fun drawUndo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        path.reset()
+        path.addArc(cx - r * 0.85f, cy - r * 0.62f, cx + r * 0.92f, cy + r * 0.92f, 195f, 225f)
+        canvas.drawPath(path, paint)
+        val ax = cx - r * 0.82f
+        val ay = cy - r * 0.22f
+        path.reset()
+        path.moveTo(ax - r * 0.34f, ay - r * 0.10f)
+        path.lineTo(ax, ay + r * 0.28f)
+        path.lineTo(ax + r * 0.36f, ay - r * 0.04f)
+        canvas.drawPath(path, paint)
+    }
+
+    fun drawArrowHorizontal(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        pointRight: Boolean,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        val dir = if (pointRight) 1f else -1f
+        val tipX = cx + dir * r * 0.85f
+        val tailX = cx - dir * r * 0.85f
+        val head = r * 0.48f
+        canvas.drawLine(tailX, cy, tipX, cy, paint)
+        path.reset()
+        path.moveTo(tipX - dir * head, cy - head)
+        path.lineTo(tipX, cy)
+        path.lineTo(tipX - dir * head, cy + head)
+        canvas.drawPath(path, paint)
+    }
+
+    fun drawShift(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        filled: Boolean,
+        capsLock: Boolean,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.style = if (filled) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+
+        val topY = cy - r * 0.92f
+        val wingY = cy + r * 0.08f
+        val baseY = cy + (if (capsLock) r * 0.56f else r * 0.78f)
+        val wingHalf = r * 0.92f
+        val stemHalf = r * 0.42f
+
+        path.reset()
+        path.moveTo(cx, topY)
+        path.lineTo(cx + wingHalf, wingY)
+        path.lineTo(cx + stemHalf, wingY)
+        path.lineTo(cx + stemHalf, baseY)
+        path.lineTo(cx - stemHalf, baseY)
+        path.lineTo(cx - stemHalf, wingY)
+        path.lineTo(cx - wingHalf, wingY)
+        path.close()
+        canvas.drawPath(path, paint)
+
+        if (capsLock) {
+            paint.style = Paint.Style.STROKE
+            val barY = cy + r * 0.96f
+            canvas.drawLine(cx - stemHalf * 1.1f, barY, cx + stemHalf * 1.1f, barY, paint)
+        }
+    }
+
+    fun drawEnterAction(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        action: EnterAction,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        when (action) {
+            EnterAction.SEARCH -> {
+                val cr = r * 0.58f
+                val ccx = cx - r * 0.16f
+                val ccy = cy - r * 0.16f
+                canvas.drawCircle(ccx, ccy, cr, paint)
+                val offset = cr * 0.72f
+                canvas.drawLine(ccx + offset, ccy + offset, cx + r * 0.85f, cy + r * 0.85f, paint)
+            }
+            EnterAction.SEND -> {
+                paint.style = Paint.Style.FILL
+                path.reset()
+                path.moveTo(cx - r * 0.88f, cy - r * 0.78f)
+                path.lineTo(cx + r * 0.95f, cy)
+                path.lineTo(cx - r * 0.88f, cy + r * 0.78f)
+                path.lineTo(cx - r * 0.46f, cy + r * 0.10f)
+                path.lineTo(cx + r * 0.25f, cy)
+                path.lineTo(cx - r * 0.46f, cy - r * 0.10f)
+                path.close()
+                canvas.drawPath(path, paint)
+            }
+            EnterAction.NEXT, EnterAction.GO -> {
+                drawArrowHorizontal(canvas, cx, cy, r, pointRight = true, ink = ink, strokeWidth = strokeWidth, paint = paint, path = path)
+            }
+            EnterAction.DONE -> {
+                path.reset()
+                path.moveTo(cx - r * 0.82f, cy + r * 0.05f)
+                path.lineTo(cx - r * 0.22f, cy + r * 0.65f)
+                path.lineTo(cx + r * 0.88f, cy - r * 0.62f)
+                canvas.drawPath(path, paint)
+            }
+            EnterAction.NEWLINE -> {
+                val right = cx + r * 0.88f
+                val left = cx - r * 0.82f
+                val top = cy - r * 0.58f
+                val bottom = cy + r * 0.34f
+                path.reset()
+                path.moveTo(right, top)
+                path.lineTo(right, bottom)
+                path.lineTo(left, bottom)
+                canvas.drawPath(path, paint)
+
+                val arrow = r * 0.40f
+                path.reset()
+                path.moveTo(left + arrow, bottom - arrow)
+                path.lineTo(left, bottom)
+                path.lineTo(left + arrow, bottom + arrow)
+                canvas.drawPath(path, paint)
+            }
+        }
+    }
+}

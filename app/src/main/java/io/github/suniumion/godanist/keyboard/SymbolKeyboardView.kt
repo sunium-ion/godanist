@@ -3,16 +3,18 @@ package io.github.suniumion.godanist.keyboard
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardKeyIcons
+import kotlin.math.min
 
 enum class SymbolCommand {
     BACK_TO_PREVIOUS,
@@ -26,6 +28,14 @@ class SymbolKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : ViewGroup(context, attrs) {
+
+    var enterAction: EnterAction = EnterAction.NEWLINE
+        set(value) {
+            if (field != value) {
+                field = value
+                rowKeyViews.flatten().forEach { it.invalidate() }
+            }
+        }
 
     var onLiteral: (String) -> Unit = {}
     var onCommand: (SymbolCommand) -> Unit = {}
@@ -42,6 +52,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
         val weight: Float = 1f,
         val isSpecial: Boolean = false,
         val isEnter: Boolean = false,
+        val isSpace: Boolean = false,
     )
 
     private var pageIndex: Int = 0
@@ -54,7 +65,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
     )
 
     init {
-        setPadding(dp(3), dp(4), dp(3), dp(4))
+        setPadding(dp(3), dp(5), dp(3), dp(5))
         rebuildKeys()
         applyPalette()
     }
@@ -80,18 +91,18 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 KeySpec(Action.Text(it), it)
             },
             buildList {
-                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "=\\<", weight = 1.45f, isSpecial = true))
+                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "=\\<", weight = 1.48f, isSpecial = true))
                 for (s in listOf("*", "\"", "'", ":", ";", "!", "?")) {
                     add(KeySpec(Action.Text(s), s))
                 }
-                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "⌫", weight = 1.45f, isSpecial = true))
+                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
             },
             listOf(
                 KeySpec(Action.Cmd(SymbolCommand.BACK_TO_PREVIOUS), "戻る", weight = 1.5f, isSpecial = true),
                 KeySpec(Action.Text("、"), "、", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.SPACE), "␣", weight = 3.8f),
+                KeySpec(Action.Cmd(SymbolCommand.SPACE), "", weight = 3.8f, isSpace = true),
                 KeySpec(Action.Text("。"), "。", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.ENTER), "⏎", weight = 1.5f, isSpecial = true, isEnter = true),
+                KeySpec(Action.Cmd(SymbolCommand.ENTER), "", weight = 1.5f, isSpecial = true, isEnter = true),
             ),
         )
 
@@ -103,18 +114,18 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 KeySpec(Action.Text(it), it)
             },
             buildList {
-                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "?123", weight = 1.45f, isSpecial = true))
+                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "?123", weight = 1.48f, isSpecial = true))
                 for (s in listOf("「", "」", "『", "』", "【", "】", "〜")) {
                     add(KeySpec(Action.Text(s), s))
                 }
-                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "⌫", weight = 1.45f, isSpecial = true))
+                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
             },
             listOf(
                 KeySpec(Action.Cmd(SymbolCommand.BACK_TO_PREVIOUS), "戻る", weight = 1.5f, isSpecial = true),
                 KeySpec(Action.Text("（"), "（", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.SPACE), "␣", weight = 3.8f),
+                KeySpec(Action.Cmd(SymbolCommand.SPACE), "", weight = 3.8f, isSpace = true),
                 KeySpec(Action.Text("）"), "）", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.ENTER), "⏎", weight = 1.5f, isSpecial = true, isEnter = true),
+                KeySpec(Action.Cmd(SymbolCommand.ENTER), "", weight = 1.5f, isSpecial = true, isEnter = true),
             ),
         )
 
@@ -228,6 +239,8 @@ class SymbolKeyboardView @JvmOverloads constructor(
         private val shadowRect = RectF()
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPath = Path()
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
         override fun onDraw(canvas: Canvas) {
@@ -235,9 +248,13 @@ class SymbolKeyboardView @JvmOverloads constructor(
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val padX = dp(2.2f)
+            val padX = dp(2.4f)
             val padY = dp(3.5f)
-            val radius = if (spec.isEnter) dp(14f) else dp(6f)
+            val radius = when {
+                spec.isEnter -> min(w - padX * 2f, h - padY * 2f) * 0.48f
+                spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
+                else -> dp(7f)
+            }
             rect.set(padX, padY, w - padX, h - padY)
 
             val fill = when {
@@ -249,16 +266,35 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 else -> palette.key
             }
             shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-            shadowPaint.color = ColorUtils.setAlphaComponent(Color.BLACK, 26)
+            shadowPaint.color = palette.keyShadow
             canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
             bgPaint.color = fill
             canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
-            textPaint.color = if (spec.isEnter) palette.enterText else palette.text
-            textPaint.textSize = if (spec.label.length >= 2) sp(14f) else sp(18f)
+            val ink = if (spec.isEnter) palette.enterText else palette.text
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            val minDim = min(rect.width(), rect.height())
+            val stroke = dp(1.85f)
+
+            when ((spec.action as? Action.Cmd)?.command) {
+                SymbolCommand.BACKSPACE -> {
+                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint, iconPath)
+                    return
+                }
+                SymbolCommand.ENTER -> {
+                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.25f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
+                    return
+                }
+                else -> Unit
+            }
+
+            val label = if (spec.isSpace) "␣" else spec.label
+            textPaint.color = if (spec.isSpace) palette.subText else ink
+            textPaint.textSize = if (label.length >= 2) sp(13.5f) else sp(18.5f)
             val fm = textPaint.fontMetrics
-            canvas.drawText(spec.label, rect.centerX(), rect.centerY() - (fm.ascent + fm.descent) * 0.5f, textPaint)
+            canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint)
         }
     }
 

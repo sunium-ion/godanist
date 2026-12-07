@@ -3,8 +3,8 @@ package io.github.suniumion.godanist.keyboard
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,8 +20,11 @@ import android.view.ViewGroup
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.abs
+import kotlin.math.min
 
 enum class QwertyMode {
     ENGLISH,
@@ -78,7 +81,15 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
 
-    var longPressTimeoutMs: Long = 320L
+    var enterAction: EnterAction = EnterAction.NEWLINE
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateKeys()
+            }
+        }
+
+    var longPressTimeoutMs: Long = 340L
     var onChar: (Char) -> Unit = {}
     var onCommand: (QwertyCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
@@ -86,7 +97,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private enum class ShiftState { OFF, ONCE, CAPS }
 
     private sealed interface KeyAction {
-        data class CharKey(val lower: Char, val upper: Char = lower.uppercaseChar()) : KeyAction
+        data class CharKey(
+            val lower: Char,
+            val upper: Char = lower.uppercaseChar(),
+            val altDigit: Char? = null,
+        ) : KeyAction
+
         data class CmdKey(val command: QwertyCommand) : KeyAction
     }
 
@@ -117,25 +133,26 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var inDeleteSlide: Boolean = false
     private var lastDeleteSlideX: Float = 0f
     private var deleteRepeatStarted: Boolean = false
+    private var longPressDigitFired: Boolean = false
 
     private val popupLabel = TextView(context).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         includeFontPadding = false
     }
     private val popupBg = GradientDrawable().apply {
-        cornerRadius = dp(10f)
+        cornerRadius = dp(18f)
     }
     private val popupWindow = PopupWindow(
         popupLabel,
-        dp(46f).toInt(),
-        dp(46f).toInt(),
+        dp(48f).toInt(),
+        dp(48f).toInt(),
         false,
     ).apply {
         isTouchable = false
         isOutsideTouchable = false
-        elevation = dp(6f)
+        elevation = dp(8f)
         popupLabel.background = popupBg
     }
     private val anchorLocation = IntArray(2)
@@ -154,8 +171,19 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private val longPressDigitRunnable = Runnable {
+        val kv = activeKeyView ?: return@Runnable
+        val charKey = kv.spec.action as? KeyAction.CharKey ?: return@Runnable
+        val digit = charKey.altDigit ?: return@Runnable
+        if (!showNumberRow && !inSpaceDrag && !inDeleteSlide) {
+            longPressDigitFired = true
+            popupLabel.text = digit.toString()
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
     init {
-        setPadding(dp(3), dp(4), dp(3), dp(4))
+        setPadding(dp(3), dp(5), dp(3), dp(5))
         rebuildKeys()
         applyPalette()
     }
@@ -167,9 +195,8 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private fun applyPalette() {
         setBackgroundColor(palette.background)
-        val popupSurface = ColorUtils.blendARGB(palette.key, palette.text, 0.05f)
-        popupBg.setColor(popupSurface)
-        popupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 90))
+        popupBg.setColor(palette.popupSurface)
+        popupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 64))
         popupLabel.setTextColor(palette.text)
         rowKeyViews.flatten().forEach { it.invalidate() }
     }
@@ -181,11 +208,22 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
         val newRows = mutableListOf<List<KeySpec>>()
         if (showNumberRow) {
-            newRows.add("1234567890".map { ch ->
-                KeySpec(KeyAction.CharKey(ch, ch), ch.toString())
-            })
+            newRows.add(
+                "1234567890".map { ch ->
+                    KeySpec(KeyAction.CharKey(ch, ch), ch.toString())
+                },
+            )
         }
-        newRows.add("qwertyuiop".map { ch -> KeySpec(KeyAction.CharKey(ch), ch.toString()) })
+        val topRow = "qwertyuiop"
+        val topDigits = "1234567890"
+        newRows.add(
+            topRow.mapIndexed { idx, ch ->
+                KeySpec(
+                    KeyAction.CharKey(ch, ch.uppercaseChar(), altDigit = topDigits[idx]),
+                    ch.toString(),
+                )
+            },
+        )
         newRows.add(
             buildList {
                 for (ch in "asdfghjkl") {
@@ -196,34 +234,45 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
             },
         )
-        newRows.add(buildList {
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHIFT), "⇧", weight = 1.45f, isSpecial = true))
-            for (ch in "zxcvbnm") {
-                add(KeySpec(KeyAction.CharKey(ch), ch.toString()))
-            }
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.BACKSPACE), "⌫", weight = 1.45f, isSpecial = true))
-        })
-        newRows.add(buildList {
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "?123", weight = 1.35f, isSpecial = true))
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.MODE_SWITCH), if (mode == QwertyMode.ENGLISH) "aあ" else "あa", weight = 1.05f, isSpecial = true))
-            add(
-                if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                    KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.95f)
-                } else {
-                    KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.95f)
-                },
-            )
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.SPACE), "", weight = 3.8f, isSpace = true))
-            add(
-                if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                    KeySpec(KeyAction.CharKey('.', '.'), "。", weight = 0.95f)
-                } else {
-                    KeySpec(KeyAction.CharKey('.', '.'), ".", weight = 0.95f)
-                },
-            )
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHOW_IME_PICKER), "🌐", weight = 1.0f, isSpecial = true))
-            add(KeySpec(KeyAction.CmdKey(QwertyCommand.ENTER), "⏎", weight = 1.55f, isSpecial = true, isEnter = true))
-        })
+        newRows.add(
+            buildList {
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHIFT), "", weight = 1.48f, isSpecial = true))
+                for (ch in "zxcvbnm") {
+                    add(KeySpec(KeyAction.CharKey(ch), ch.toString()))
+                }
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
+            },
+        )
+        newRows.add(
+            buildList {
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "?123", weight = 1.38f, isSpecial = true))
+                add(
+                    KeySpec(
+                        KeyAction.CmdKey(QwertyCommand.MODE_SWITCH),
+                        if (mode == QwertyMode.ENGLISH) "aあ" else "あa",
+                        weight = 1.05f,
+                        isSpecial = true,
+                    ),
+                )
+                add(
+                    if (mode == QwertyMode.ROMAJI_JAPANESE) {
+                        KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.95f)
+                    } else {
+                        KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.95f)
+                    },
+                )
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SPACE), "", weight = 3.8f, isSpace = true))
+                add(
+                    if (mode == QwertyMode.ROMAJI_JAPANESE) {
+                        KeySpec(KeyAction.CharKey('.', '.'), "。", weight = 0.95f)
+                    } else {
+                        KeySpec(KeyAction.CharKey('.', '.'), ".", weight = 0.95f)
+                    },
+                )
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHOW_IME_PICKER), "", weight = 1.0f, isSpecial = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.ENTER), "", weight = 1.55f, isSpecial = true, isEnter = true))
+            },
+        )
 
         rows = newRows
         for (row in rows) {
@@ -340,6 +389,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         inDeleteSlide = false
         lastDeleteSlideX = x
         deleteRepeatStarted = false
+        longPressDigitFired = false
 
         hit.isKeyPressed = true
         hit.invalidate()
@@ -349,6 +399,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
         } else if (hit.spec.action is KeyAction.CharKey) {
             showKeyPopup(hit)
+            if (!showNumberRow && hit.spec.action.altDigit != null) {
+                mainHandler.postDelayed(longPressDigitRunnable, longPressTimeoutMs)
+            }
         }
     }
 
@@ -412,13 +465,14 @@ class QwertyKeyboardView @JvmOverloads constructor(
             clearActiveState()
             return
         }
+        val wasDigitLongPress = longPressDigitFired
         clearActiveState()
         when (val action = kv.spec.action) {
             is KeyAction.CharKey -> {
-                val ch = if (shiftState != ShiftState.OFF) {
-                    action.upper
-                } else {
-                    action.lower
+                val ch = when {
+                    wasDigitLongPress && action.altDigit != null -> action.altDigit
+                    shiftState != ShiftState.OFF -> action.upper
+                    else -> action.lower
                 }
                 onChar(ch)
                 if (shiftState == ShiftState.ONCE) {
@@ -449,6 +503,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private fun clearActiveState() {
         mainHandler.removeCallbacks(deleteRepeatRunnable)
+        mainHandler.removeCallbacks(longPressDigitRunnable)
         activeKeyView?.let {
             it.isKeyPressed = false
             it.invalidate()
@@ -458,6 +513,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         inSpaceDrag = false
         inDeleteSlide = false
         deleteRepeatStarted = false
+        longPressDigitFired = false
         dismissPopup()
     }
 
@@ -470,8 +526,8 @@ class QwertyKeyboardView @JvmOverloads constructor(
             kv.spec.label
         }
         popupLabel.text = label
-        val pw = maxOf(kv.width, dp(42f).toInt())
-        val ph = dp(46f).toInt()
+        val pw = maxOf(kv.width, dp(44f).toInt())
+        val ph = dp(48f).toInt()
         kv.getLocationInWindow(anchorLocation)
         getLocationInWindow(rootLocation)
         val minX = rootLocation[0] + dp(2f).toInt()
@@ -516,8 +572,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
         private val shadowRect = RectF()
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPath = Path()
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
+        }
+        private val subHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.RIGHT
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -526,13 +587,17 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            val padX = dp(2.2f)
+            val padX = dp(2.4f)
             val padY = dp(3.5f)
-            val radius = if (spec.isEnter) dp(14f) else dp(6f)
+            val radius = when {
+                spec.isEnter -> min(w - padX * 2f, h - padY * 2f) * 0.48f
+                spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
+                else -> dp(7f)
+            }
             rect.set(padX, padY, w - padX, h - padY)
 
-            val isShiftActive = (spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.SHIFT &&
-                shiftState != ShiftState.OFF
+            val cmd = (spec.action as? KeyAction.CmdKey)?.command
+            val isShiftActive = cmd == QwertyCommand.SHIFT && shiftState != ShiftState.OFF
             val baseColor = when {
                 spec.isEnter -> palette.enterKey
                 isShiftActive -> palette.accent
@@ -550,7 +615,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
 
             shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-            shadowPaint.color = ColorUtils.setAlphaComponent(Color.BLACK, 26)
+            shadowPaint.color = palette.keyShadow
             canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
             bgPaint.color = fill
@@ -562,14 +627,45 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 spec.isSpace -> palette.subText
                 else -> palette.text
             }
+
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            val minDim = min(rect.width(), rect.height())
+            val stroke = dp(1.85f)
+
+            when (cmd) {
+                QwertyCommand.SHIFT -> {
+                    KeyboardKeyIcons.drawShift(
+                        canvas, cx, cy, minDim * 0.27f,
+                        filled = shiftState != ShiftState.OFF,
+                        capsLock = shiftState == ShiftState.CAPS,
+                        ink = ink,
+                        strokeWidth = stroke,
+                        paint = iconPaint,
+                        path = iconPath,
+                    )
+                    return
+                }
+                QwertyCommand.BACKSPACE -> {
+                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint, iconPath)
+                    return
+                }
+                QwertyCommand.SHOW_IME_PICKER -> {
+                    KeyboardKeyIcons.drawGlobe(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint)
+                    return
+                }
+                QwertyCommand.ENTER -> {
+                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.25f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
+                    return
+                }
+                else -> Unit
+            }
+
             val displayText = when {
                 spec.isSpace -> when {
                     mode == QwertyMode.ROMAJI_JAPANESE && hasComposingText -> "変換"
                     mode == QwertyMode.ROMAJI_JAPANESE -> "日本語"
                     else -> "English"
-                }
-                (spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.SHIFT -> {
-                    if (shiftState == ShiftState.CAPS) "⇪" else "⇧"
                 }
                 spec.action is KeyAction.CharKey && shiftState != ShiftState.OFF -> {
                     spec.action.upper.toString()
@@ -580,12 +676,24 @@ class QwertyKeyboardView @JvmOverloads constructor(
             textPaint.color = ink
             textPaint.textSize = when {
                 spec.isSpace -> sp(13f)
-                displayText.length >= 2 -> sp(14f)
-                else -> sp(19f)
+                displayText.length >= 2 -> sp(13.5f)
+                else -> sp(19.5f)
             }
             val fm = textPaint.fontMetrics
             val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
-            canvas.drawText(displayText, rect.centerX(), baseline, textPaint)
+            canvas.drawText(displayText, cx, baseline, textPaint)
+
+            if (!showNumberRow && spec.action is KeyAction.CharKey && spec.action.altDigit != null) {
+                subHintPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
+                subHintPaint.textSize = sp(9.5f)
+                val sfm = subHintPaint.fontMetrics
+                canvas.drawText(
+                    spec.action.altDigit.toString(),
+                    rect.right - dp(3.5f),
+                    rect.top + dp(2f) - sfm.ascent,
+                    subHintPaint,
+                )
+            }
         }
     }
 

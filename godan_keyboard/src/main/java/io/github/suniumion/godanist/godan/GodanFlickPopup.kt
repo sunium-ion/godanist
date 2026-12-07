@@ -19,18 +19,18 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
         includeFontPadding = false
     }
     private val backgroundDrawable = GradientDrawable().apply {
-        cornerRadius = dp(12f)
-        setStroke(dp(1f).toInt().coerceAtLeast(1), 0x22000000)
+        cornerRadius = dp(18f)
+        setStroke(dp(1f).toInt().coerceAtLeast(1), 0x1A000000)
     }
     private val popupWindow = PopupWindow(
         labelView,
-        dp(56f).toInt(),
-        dp(46f).toInt(),
+        dp(58f).toInt(),
+        dp(48f).toInt(),
         false,
     ).apply {
         isTouchable = false
         isOutsideTouchable = false
-        elevation = dp(6f)
+        elevation = dp(8f)
         labelView.background = backgroundDrawable
     }
 
@@ -46,7 +46,7 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
         backgroundDrawable.setColor(surfaceColor)
         backgroundDrawable.setStroke(
             dp(1f).toInt().coerceAtLeast(1),
-            ColorUtils.setAlphaComponent(accentColor, 90),
+            ColorUtils.setAlphaComponent(accentColor, 64),
         )
         labelView.setTextColor(textColor)
         labelView.typeface = Typeface.create(typeface ?: Typeface.DEFAULT, Typeface.BOLD)

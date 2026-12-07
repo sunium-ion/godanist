@@ -15,13 +15,14 @@ enum class JapaneseKeyboardMode(val prefValue: String) {
 }
 
 enum class ThemeMode(val prefValue: String) {
+    DYNAMIC("dynamic"),
     SYSTEM("system"),
     LIGHT("light"),
     DARK("dark");
 
     companion object {
         fun fromPref(value: String?): ThemeMode =
-            entries.firstOrNull { it.prefValue == value } ?: SYSTEM
+            entries.firstOrNull { it.prefValue == value } ?: DYNAMIC
     }
 }
 

@@ -11,12 +11,14 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
@@ -54,13 +56,13 @@ class CandidateBarView @JvmOverloads constructor(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(4), dp(2), dp(4), dp(2))
+        setPadding(dp(6), dp(2), dp(6), dp(2))
 
         menuToggleBtn = createIconButton(R.drawable.ic_chevron_right_24, R.string.toolbar_menu) {
             quickMenuExpanded = !quickMenuExpanded
             updateQuickMenuVisibility()
         }
-        settingsBtn = createIconButton(android.R.drawable.ic_menu_manage, R.string.toolbar_settings) {
+        settingsBtn = createIconButton(R.drawable.ic_settings_24, R.string.toolbar_settings) {
             onOpenSettings()
         }
         themeBtn = createIconButton(R.drawable.ic_palette_24, R.string.toolbar_theme) {
@@ -73,7 +75,6 @@ class CandidateBarView @JvmOverloads constructor(
         quickMenuRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            isVisible = false
             addView(settingsBtn)
             addView(themeBtn)
             addView(oneHandedBtn)
@@ -86,7 +87,7 @@ class CandidateBarView @JvmOverloads constructor(
             this.adapter = this@CandidateBarView.adapter
         }
 
-        expandBtn = createIconButton(android.R.drawable.arrow_down_float, R.string.candidate_expand) {
+        expandBtn = createIconButton(R.drawable.ic_expand_more_24, R.string.candidate_expand) {
             setExpanded(!candidatesExpanded)
         }.apply {
             isVisible = false
@@ -100,6 +101,7 @@ class CandidateBarView @JvmOverloads constructor(
         )
         addView(expandBtn)
 
+        updateQuickMenuVisibility()
         applyPalette()
     }
 
@@ -120,7 +122,11 @@ class CandidateBarView @JvmOverloads constructor(
         if (candidates.isEmpty() && candidatesExpanded) {
             setExpanded(false)
         }
+        if (candidates.isNotEmpty() && quickMenuExpanded) {
+            quickMenuExpanded = false
+        }
         expandBtn.isVisible = candidates.isNotEmpty()
+        updateQuickMenuVisibility()
         adapter.notifyDataSetChanged()
         if (candidates.isNotEmpty()) {
             recyclerView.scrollToPosition(0)
@@ -131,7 +137,7 @@ class CandidateBarView @JvmOverloads constructor(
         if (candidatesExpanded == expanded) return
         candidatesExpanded = expanded
         expandBtn.setImageResource(
-            if (expanded) android.R.drawable.arrow_up_float else android.R.drawable.arrow_down_float,
+            if (expanded) R.drawable.ic_expand_less_24 else R.drawable.ic_expand_more_24,
         )
         expandBtn.contentDescription = context.getString(
             if (expanded) R.string.candidate_collapse else R.string.candidate_expand,
@@ -150,10 +156,12 @@ class CandidateBarView @JvmOverloads constructor(
         get() = candidatesExpanded
 
     private fun createCollapsedLayoutManager(): RecyclerView.LayoutManager =
-        StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.HORIZONTAL)
+        LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
 
     private fun updateQuickMenuVisibility() {
-        quickMenuRow.isVisible = quickMenuExpanded
+        val showToolbar = items.isEmpty() || quickMenuExpanded
+        quickMenuRow.isVisible = showToolbar
+        menuToggleBtn.isVisible = items.isNotEmpty()
         menuToggleBtn.setImageResource(
             if (quickMenuExpanded) R.drawable.ic_chevron_left_24 else R.drawable.ic_chevron_right_24,
         )
@@ -162,8 +170,12 @@ class CandidateBarView @JvmOverloads constructor(
     private fun applyPalette() {
         setBackgroundColor(palette.background)
         val tint = palette.toolbarIcon
-        listOf(menuToggleBtn, settingsBtn, themeBtn, oneHandedBtn, expandBtn).forEach {
-            it.setColorFilter(tint)
+        listOf(menuToggleBtn, settingsBtn, themeBtn, oneHandedBtn, expandBtn).forEach { btn ->
+            btn.setColorFilter(tint)
+            btn.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ColorUtils.setAlphaComponent(palette.specialKey, 150))
+            }
         }
         adapter.notifyDataSetChanged()
     }
@@ -172,12 +184,11 @@ class CandidateBarView @JvmOverloads constructor(
         ImageButton(context).apply {
             setImageResource(iconRes)
             contentDescription = context.getString(contentDescRes)
-            background = null
-            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-            val size = dp(36)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val size = dp(34)
             layoutParams = LayoutParams(size, size).apply {
-                marginStart = dp(2)
-                marginEnd = dp(2)
+                marginStart = dp(3)
+                marginEnd = dp(3)
             }
             setPadding(dp(7), dp(7), dp(7), dp(7))
             setOnClickListener { onClick() }
@@ -192,20 +203,24 @@ class CandidateBarView @JvmOverloads constructor(
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = ViewGroup.LayoutParams(
                     if (candidatesExpanded) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dp(34),
+                    dp(38),
                 )
             }
             val tv = TextView(parent.context).apply {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                setPadding(dp(12), dp(4), dp(12), dp(4))
+                minWidth = dp(52)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setPadding(dp(14), dp(5), dp(14), dp(5))
                 layoutParams = LayoutParams(
                     if (candidatesExpanded) 0 else LayoutParams.WRAP_CONTENT,
-                    LayoutParams.MATCH_PARENT,
+                    dp(34),
                     if (candidatesExpanded) 1f else 0f,
-                )
+                ).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                }
             }
             val divider = View(parent.context).apply {
                 layoutParams = LayoutParams(dp(1).coerceAtLeast(1), dp(18))
@@ -217,13 +232,13 @@ class CandidateBarView @JvmOverloads constructor(
 
         override fun onBindViewHolder(holder: CandidateHolder, position: Int) {
             val item = items[position]
-            val isFocused = position == focusedIndex
+            val isFocused = position == focusedIndex || (focusedIndex < 0 && position == 0)
             holder.textView.text = item.value
             holder.textView.setTextColor(palette.text)
             holder.textView.typeface = if (isFocused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             holder.textView.background = if (isFocused) {
                 GradientDrawable().apply {
-                    cornerRadius = dp(8).toFloat()
+                    cornerRadius = dp(18).toFloat()
                     setColor(palette.candidateHighlight)
                 }
             } else {

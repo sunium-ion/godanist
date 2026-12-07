@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.EnterAction
+import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.min
 
 internal class GodanKeyView(
@@ -32,6 +34,16 @@ internal class GodanKeyView(
                 field = value
                 val cmd = (spec.center.action as? GodanSlotAction.Command)?.command
                 if (spec.isDynamicGlobeMod || cmd == GodanCommand.SPACE) invalidate()
+            }
+        }
+
+    var enterAction: EnterAction = EnterAction.NEWLINE
+        set(value) {
+            if (field != value) {
+                field = value
+                if ((spec.center.action as? GodanSlotAction.Command)?.command == GodanCommand.ENTER) {
+                    invalidate()
+                }
             }
         }
 
@@ -62,9 +74,13 @@ internal class GodanKeyView(
         }
 
     var keySurfaceColor: Int = Color.WHITE
-    var vowelSurfaceColor: Int = 0xFFDFE8F7.toInt()
-    var functionSurfaceColor: Int = 0xFFD3DBE8.toInt()
+    var keyPressedColor: Int = 0xFFE0E6F0.toInt()
+    var vowelSurfaceColor: Int = 0xFFE3ECFA.toInt()
+    var functionSurfaceColor: Int = 0xFFD6DEE9.toInt()
+    var functionPressedColor: Int = 0xFFC2CDDC.toInt()
     var enterSurfaceColor: Int = 0xFF1A73E8.toInt()
+    var enterPressedColor: Int = 0xFF1557B0.toInt()
+    var keyShadowColor: Int = 0x1E000000
     var keyInkColor: Int = 0xFF1F1F1F.toInt()
     var functionInkColor: Int = 0xFF1F1F1F.toInt()
     var enterInkColor: Int = Color.WHITE
@@ -84,11 +100,7 @@ internal class GodanKeyView(
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val highlightPillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPath = Path()
 
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -139,28 +151,28 @@ internal class GodanKeyView(
         val padY = dp(3.5f)
         val isEnter = (spec.center.action as? GodanSlotAction.Command)?.command == GodanCommand.ENTER
         val isGlobeIdle = spec.isDynamicGlobeMod && !hasComposingText
-        val radius = if (isEnter) dp(16f) else dp(7f)
+        val radius = if (isEnter) min(w - padX * 2f, h - padY * 2f) * 0.48f else dp(8f)
 
         rect.set(padX, padY, w - padX, h - padY)
 
-        val baseColor = when {
-            isEnter -> enterSurfaceColor
-            isGlobeIdle -> functionSurfaceColor
-            spec.role == GodanKeyRole.VOWEL -> vowelSurfaceColor
-            spec.role == GodanKeyRole.FUNCTION -> functionSurfaceColor
-            else -> keySurfaceColor
-        }
-
         val effectiveFill = if (isKeyPressed) {
-            val pressTarget = if (isEnter) Color.BLACK else accentColor
-            val pressRatio = if (isEnter) 0.16f else 0.18f
-            ColorUtils.blendARGB(baseColor, pressTarget, pressRatio)
+            when {
+                isEnter -> enterPressedColor
+                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION -> functionPressedColor
+                spec.role == GodanKeyRole.VOWEL -> ColorUtils.blendARGB(vowelSurfaceColor, accentColor, 0.16f)
+                else -> keyPressedColor
+            }
         } else {
-            baseColor
+            when {
+                isEnter -> enterSurfaceColor
+                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION -> functionSurfaceColor
+                spec.role == GodanKeyRole.VOWEL -> vowelSurfaceColor
+                else -> keySurfaceColor
+            }
         }
 
         shadowRect.set(rect.left, rect.top + dp(1.0f), rect.right, rect.bottom + dp(1.0f))
-        shadowPaint.color = ColorUtils.setAlphaComponent(Color.BLACK, 26)
+        shadowPaint.color = keyShadowColor
         canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
         bgPaint.color = effectiveFill
@@ -186,23 +198,33 @@ internal class GodanKeyView(
     private fun drawCenterContent(canvas: Canvas, ink: Int, hasHints: Boolean) {
         val cx = rect.centerX()
         val cy = rect.centerY()
+        val minDim = min(rect.width(), rect.height())
         val cmd = (spec.center.action as? GodanSlotAction.Command)?.command
+        val stroke = dp(1.85f)
 
         when {
             spec.isDynamicGlobeMod && !hasComposingText -> {
-                drawGlobeIcon(canvas, cx, cy, min(rect.width(), rect.height()) * 0.27f, ink)
+                KeyboardKeyIcons.drawGlobe(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint)
                 return
             }
             cmd == GodanCommand.UNDO -> {
-                drawUndoIcon(canvas, cx, cy, min(rect.width(), rect.height()) * 0.25f, ink)
+                KeyboardKeyIcons.drawUndo(canvas, cx, cy, minDim * 0.25f, ink, stroke, iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.BACKSPACE -> {
-                drawBackspaceIcon(canvas, cx, cy, min(rect.width(), rect.height()) * 0.26f, ink)
+                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.26f, ink, stroke, iconPaint, iconPath)
+                return
+            }
+            cmd == GodanCommand.CURSOR_LEFT -> {
+                KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, minDim * 0.23f, pointRight = false, ink = ink, strokeWidth = stroke, paint = iconPaint, path = iconPath)
+                return
+            }
+            cmd == GodanCommand.CURSOR_RIGHT -> {
+                KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, minDim * 0.23f, pointRight = true, ink = ink, strokeWidth = stroke, paint = iconPaint, path = iconPath)
                 return
             }
             cmd == GodanCommand.ENTER -> {
-                drawEnterIcon(canvas, cx, cy, min(rect.width(), rect.height()) * 0.22f, ink)
+                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.23f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
                 return
             }
         }
@@ -210,17 +232,17 @@ internal class GodanKeyView(
         val text = when {
             spec.isDynamicGlobeMod -> "゛゜"
             cmd == GodanCommand.SPACE && hasComposingText -> "変換"
+            cmd == GodanCommand.SPACE -> "空白"
             else -> spec.center.label
         }
-        val maxDim = min(rect.width(), rect.height())
         val scale = when {
-            text.length >= 2 && hasHints -> 0.28f
-            text.length >= 2 -> 0.31f
+            text.length >= 2 && hasHints -> 0.27f
+            text.length >= 2 -> 0.30f
             hasHints -> 0.42f
             else -> 0.46f
         }
-        val maxSp = if (text.length >= 2) sp(18f) else sp(24.5f)
-        centerPaint.textSize = (maxDim * scale).coerceIn(sp(14f), maxSp)
+        val maxSp = if (text.length >= 2) sp(16f) else sp(23.5f)
+        centerPaint.textSize = (minDim * scale).coerceIn(sp(13f), maxSp)
         centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER &&
             spec.role != GodanKeyRole.FUNCTION
         ) {
@@ -234,14 +256,14 @@ internal class GodanKeyView(
     }
 
     private fun drawDirectionalHints(canvas: Canvas, ink: Int) {
-        val hintSize = (min(rect.width(), rect.height()) * 0.20f).coerceIn(sp(9.5f), sp(12.5f))
+        val hintSize = (min(rect.width(), rect.height()) * 0.19f).coerceIn(sp(9.5f), sp(12f))
         hintPaint.textSize = hintSize
         val fm = hintPaint.fontMetrics
         val verticalCenterOffset = -(fm.ascent + fm.descent) * 0.5f
 
         val padEdgeX = dp(5f)
         val padEdgeY = dp(3f)
-        val dimInk = ColorUtils.setAlphaComponent(ink, 145)
+        val dimInk = ColorUtils.setAlphaComponent(ink, 148)
 
         fun drawHint(slot: GodanSlot?, dir: GodanDirection, x: Float, baselineY: Float) {
             if (slot == null || slot.label.isEmpty()) return
@@ -251,7 +273,7 @@ internal class GodanKeyView(
                 hintPaint.typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, Typeface.BOLD)
                 val pillRadius = hintSize * 0.85f
                 val pillCy = baselineY - verticalCenterOffset
-                highlightPillPaint.color = ColorUtils.setAlphaComponent(accentColor, 38)
+                highlightPillPaint.color = ColorUtils.setAlphaComponent(accentColor, 40)
                 canvas.drawCircle(x, pillCy, pillRadius, highlightPillPaint)
             } else {
                 hintPaint.color = dimInk
@@ -270,77 +292,6 @@ internal class GodanKeyView(
         drawHint(spec.right, GodanDirection.RIGHT, rightX, midY)
         drawHint(spec.up, GodanDirection.UP, rect.centerX(), upY)
         drawHint(spec.down, GodanDirection.DOWN, rect.centerX(), downY)
-    }
-
-    private fun drawGlobeIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Int) {
-        iconStrokePaint.color = ink
-        iconStrokePaint.strokeWidth = dp(1.5f)
-        canvas.drawCircle(cx, cy, r, iconStrokePaint)
-        canvas.drawOval(cx - r * 0.48f, cy - r, cx + r * 0.48f, cy + r, iconStrokePaint)
-        canvas.drawLine(cx - r, cy, cx + r, cy, iconStrokePaint)
-        val latY = r * 0.48f
-        val latHalfW = kotlin.math.sqrt((r * r - latY * latY).coerceAtLeast(0f))
-        canvas.drawLine(cx - latHalfW, cy - latY, cx + latHalfW, cy - latY, iconStrokePaint)
-        canvas.drawLine(cx - latHalfW, cy + latY, cx + latHalfW, cy + latY, iconStrokePaint)
-    }
-
-    private fun drawUndoIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Int) {
-        iconStrokePaint.color = ink
-        iconStrokePaint.strokeWidth = dp(1.8f)
-        iconPath.reset()
-        iconPath.addArc(cx - r * 0.85f, cy - r * 0.65f, cx + r * 0.95f, cy + r * 0.95f, 195f, 225f)
-        canvas.drawPath(iconPath, iconStrokePaint)
-        val ax = cx - r * 0.82f
-        val ay = cy - r * 0.25f
-        iconPath.reset()
-        iconPath.moveTo(ax - r * 0.35f, ay - r * 0.1f)
-        iconPath.lineTo(ax, ay + r * 0.28f)
-        iconPath.lineTo(ax + r * 0.38f, ay - r * 0.05f)
-        canvas.drawPath(iconPath, iconStrokePaint)
-    }
-
-    private fun drawBackspaceIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Int) {
-        iconStrokePaint.color = ink
-        iconStrokePaint.strokeWidth = dp(1.7f)
-        val left = cx - r * 1.15f
-        val right = cx + r * 1.05f
-        val top = cy - r * 0.72f
-        val bottom = cy + r * 0.72f
-        val neck = left + r * 0.58f
-        iconPath.reset()
-        iconPath.moveTo(left, cy)
-        iconPath.lineTo(neck, top)
-        iconPath.lineTo(right, top)
-        iconPath.lineTo(right, bottom)
-        iconPath.lineTo(neck, bottom)
-        iconPath.close()
-        canvas.drawPath(iconPath, iconStrokePaint)
-
-        val xCx = (neck + right) * 0.5f
-        val xr = r * 0.32f
-        canvas.drawLine(xCx - xr, cy - xr, xCx + xr, cy + xr, iconStrokePaint)
-        canvas.drawLine(xCx - xr, cy + xr, xCx + xr, cy - xr, iconStrokePaint)
-    }
-
-    private fun drawEnterIcon(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Int) {
-        iconStrokePaint.color = ink
-        iconStrokePaint.strokeWidth = dp(2.0f)
-        val right = cx + r * 0.95f
-        val left = cx - r * 0.85f
-        val top = cy - r * 0.65f
-        val bottom = cy + r * 0.35f
-        iconPath.reset()
-        iconPath.moveTo(right, top)
-        iconPath.lineTo(right, bottom)
-        iconPath.lineTo(left, bottom)
-        canvas.drawPath(iconPath, iconStrokePaint)
-
-        val arrow = r * 0.42f
-        iconPath.reset()
-        iconPath.moveTo(left + arrow, bottom - arrow)
-        iconPath.lineTo(left, bottom)
-        iconPath.lineTo(left + arrow, bottom + arrow)
-        canvas.drawPath(iconPath, iconStrokePaint)
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density

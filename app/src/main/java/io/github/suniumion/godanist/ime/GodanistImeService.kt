@@ -39,6 +39,7 @@ import io.github.suniumion.godanist.settings.OneHandedMode
 import io.github.suniumion.godanist.settings.PreferencesRepository
 import io.github.suniumion.godanist.settings.SettingsActivity
 import io.github.suniumion.godanist.settings.ThemeMode
+import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.ui.CandidateBarView
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
@@ -109,9 +110,9 @@ class GodanistImeService : InputMethodService(),
             }
             onCycleTheme = {
                 prefs.themeMode = when (prefs.themeMode) {
-                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
+                    ThemeMode.DYNAMIC -> ThemeMode.LIGHT
                     ThemeMode.LIGHT -> ThemeMode.DARK
-                    ThemeMode.DARK -> ThemeMode.SYSTEM
+                    ThemeMode.DARK, ThemeMode.SYSTEM -> ThemeMode.DYNAMIC
                 }
             }
             onToggleOneHanded = {
@@ -168,7 +169,7 @@ class GodanistImeService : InputMethodService(),
 
         imeShell.addView(
             candidateBar,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72)),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)),
         )
         imeShell.addView(
             keyboardContainer,
@@ -206,6 +207,10 @@ class GodanistImeService : InputMethodService(),
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         val subtypeLocale = imm?.currentInputMethodSubtype?.locale.orEmpty()
         isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
+        val enterAction = EnterAction.fromEditorInfo(info)
+        if (::godanView.isInitialized) godanView.enterAction = enterAction
+        if (::qwertyView.isInitialized) qwertyView.enterAction = enterAction
+        if (::symbolView.isInitialized) symbolView.enterAction = enterAction
         syncLayerWithLanguageMode()
         applyAllPreferences()
     }
@@ -607,10 +612,10 @@ class GodanistImeService : InputMethodService(),
         val barLp = candidateBar.layoutParams as LinearLayout.LayoutParams
         val kbdLp = keyboardContainer.layoutParams as LinearLayout.LayoutParams
         if (expanded) {
-            barLp.height = dp(72) + kbdHeight
+            barLp.height = dp(46) + kbdHeight
             keyboardContainer.isVisible = false
         } else {
-            barLp.height = dp(72)
+            barLp.height = dp(46)
             kbdLp.height = kbdHeight
             keyboardContainer.isVisible = true
         }
@@ -625,13 +630,13 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun resolveCurrentPalette(): GboardDefaultPalette.Palette {
-        val dark = when (prefs.themeMode) {
-            ThemeMode.LIGHT -> false
-            ThemeMode.DARK -> true
-            ThemeMode.SYSTEM ->
-                resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val sysDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return when (prefs.themeMode) {
+            ThemeMode.DYNAMIC -> GboardDefaultPalette.dynamic(this, sysDark)
+            ThemeMode.LIGHT -> GboardDefaultPalette.light
+            ThemeMode.DARK -> GboardDefaultPalette.dark
+            ThemeMode.SYSTEM -> GboardDefaultPalette.forNightMode(sysDark)
         }
-        return GboardDefaultPalette.forNightMode(dark)
     }
 
     private fun setDeleteRepeat(active: Boolean) {

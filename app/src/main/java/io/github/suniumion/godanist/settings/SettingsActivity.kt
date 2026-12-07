@@ -38,6 +38,8 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.godan.GodanKeyboardView
 import io.github.suniumion.godanist.godan.GodanLayoutStyle
@@ -214,23 +216,25 @@ class SettingsActivity : AppCompatActivity() {
         variantRow = vRow
         variantSummary = vSum
 
-        val tryInput = EditText(this).apply {
+        val tryInputLayout = TextInputLayout(
+            this,
+            null,
+            MaterialR.attr.textInputOutlinedStyle,
+        ).apply {
             hint = getString(R.string.settings_try_typing_hint)
-            setPadding(
-                SettingsUi.dp(context, 16),
-                SettingsUi.dp(context, 14),
-                SettingsUi.dp(context, 16),
-                SettingsUi.dp(context, 14),
-            )
+            val r = SettingsUi.dp(this@SettingsActivity, 16).toFloat()
+            setBoxCornerRadii(r, r, r, r)
         }
+        val tryInput = TextInputEditText(tryInputLayout.context)
+        tryInputLayout.addView(tryInput)
         val m = SettingsUi.dp(this, 16)
         container.addView(
-            tryInput,
+            tryInputLayout,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                setMargins(m, SettingsUi.dp(this@SettingsActivity, 8), m, SettingsUi.dp(this@SettingsActivity, 4))
+                setMargins(m, SettingsUi.dp(this@SettingsActivity, 10), m, SettingsUi.dp(this@SettingsActivity, 4))
             },
         )
     }
@@ -391,6 +395,7 @@ class SettingsActivity : AppCompatActivity() {
             },
         )
         themeSummary.text = when (prefs.themeMode) {
+            ThemeMode.DYNAMIC -> getString(R.string.settings_theme_dynamic)
             ThemeMode.SYSTEM -> getString(R.string.settings_theme_system)
             ThemeMode.LIGHT -> getString(R.string.settings_theme_light)
             ThemeMode.DARK -> getString(R.string.settings_theme_dark)
@@ -415,8 +420,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showThemeDialog() {
-        val modes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
+        val modes = listOf(ThemeMode.DYNAMIC, ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
         val labels = arrayOf(
+            getString(R.string.settings_theme_dynamic),
             getString(R.string.settings_theme_system),
             getString(R.string.settings_theme_light),
             getString(R.string.settings_theme_dark),
@@ -650,13 +656,13 @@ class SettingsActivity : AppCompatActivity() {
                 if (isSelected) AppCompatR.attr.colorPrimary else MaterialR.attr.colorOutlineVariant,
             )
 
-            val dark = when (prefs.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM ->
-                    ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val sysDark = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val palette = when (prefs.themeMode) {
+                ThemeMode.DYNAMIC -> GboardDefaultPalette.dynamic(ctx, sysDark)
+                ThemeMode.LIGHT -> GboardDefaultPalette.light
+                ThemeMode.DARK -> GboardDefaultPalette.dark
+                ThemeMode.SYSTEM -> GboardDefaultPalette.forNightMode(sysDark)
             }
-            val palette = GboardDefaultPalette.forNightMode(dark)
 
             holder.previewContainer.removeAllViews()
             val preview: View = if (mode == JapaneseKeyboardMode.GODAN) {

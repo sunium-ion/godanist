@@ -25,6 +25,7 @@
 
     <string name="settings_section_preferences">Preferences</string>
     <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_dynamic">Material You (Dynamic)</string>
     <string name="settings_theme_system">System default</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>

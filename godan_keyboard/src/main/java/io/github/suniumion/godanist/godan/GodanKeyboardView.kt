@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -51,6 +52,14 @@ class GodanKeyboardView @JvmOverloads constructor(
             if (field != value) {
                 field = value
                 keyViews.forEach { it.showDirectionalHints = value }
+            }
+        }
+
+    var enterAction: EnterAction = EnterAction.NEWLINE
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.enterAction = value }
             }
         }
 
@@ -137,17 +146,20 @@ class GodanKeyboardView @JvmOverloads constructor(
         setBackgroundColor(palette.background)
         keyViews.forEach { kv ->
             kv.keySurfaceColor = palette.key
+            kv.keyPressedColor = palette.keyPressed
             kv.vowelSurfaceColor = palette.vowelKey
             kv.functionSurfaceColor = palette.specialKey
+            kv.functionPressedColor = palette.specialKeyPressed
             kv.enterSurfaceColor = palette.enterKey
+            kv.enterPressedColor = palette.enterKeyPressed
+            kv.keyShadowColor = palette.keyShadow
             kv.keyInkColor = palette.text
             kv.functionInkColor = palette.text
             kv.enterInkColor = palette.enterText
             kv.accentColor = palette.accent
             kv.invalidate()
         }
-        val popupSurface = ColorUtils.blendARGB(palette.key, palette.text, 0.04f)
-        popup.updateStyle(popupSurface, palette.text, palette.accent, keyboardTypeface)
+        popup.updateStyle(palette.popupSurface, palette.text, palette.accent, keyboardTypeface)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
