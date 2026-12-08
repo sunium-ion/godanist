@@ -48,6 +48,7 @@ import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyMode
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
 import io.github.suniumion.godanist.mozc.MozcSessionManager
+import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.mozc.UserDictionaryItem
 import io.github.suniumion.godanist.mozc.UserDictionaryStore
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
@@ -111,7 +112,9 @@ class SettingsActivity : AppCompatActivity() {
 
         buildSetupCard(list)
         buildLanguageSection(list)
-        buildPreferencesSection(list)
+        buildThemeSection(list)
+        buildAppearanceSection(list)
+        buildOperationSection(list)
         buildDictionarySection(list)
         buildAboutSection(list)
 
@@ -216,6 +219,12 @@ class SettingsActivity : AppCompatActivity() {
         variantRow = vRow
         variantSummary = vSum
 
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_number_row_title),
+            initialChecked = prefs.showQwertyNumberRow,
+        ) { prefs.showQwertyNumberRow = it }
+
         val tryInputLayout = TextInputLayout(
             this,
             null,
@@ -239,8 +248,8 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun buildPreferencesSection(container: LinearLayout) {
-        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_preferences))
+    private fun buildThemeSection(container: LinearLayout) {
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_theme))
 
         val (_, tSum) = SettingsUi.addActionRow(
             container,
@@ -250,42 +259,10 @@ class SettingsActivity : AppCompatActivity() {
             showThemeDialog()
         }
         themeSummary = tSum
+    }
 
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_sound_title),
-            initialChecked = prefs.keySoundEnabled,
-        ) { prefs.keySoundEnabled = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_vibration_title),
-            initialChecked = prefs.vibrationEnabled,
-        ) { prefs.vibrationEnabled = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_popup_title),
-            initialChecked = prefs.showPopup,
-        ) { prefs.showPopup = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_flick_guide_title),
-            initialChecked = prefs.showFlickGuide,
-        ) { prefs.showFlickGuide = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_number_row_title),
-            initialChecked = prefs.showQwertyNumberRow,
-        ) { prefs.showQwertyNumberRow = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_half_space_title),
-            initialChecked = prefs.useHalfWidthSpace,
-        ) { prefs.useHalfWidthSpace = it }
+    private fun buildAppearanceSection(container: LinearLayout) {
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_appearance))
 
         SettingsUi.addSliderRow(
             container,
@@ -295,6 +272,61 @@ class SettingsActivity : AppCompatActivity() {
             initial = prefs.keyboardHeightScale,
             formatValue = { "$it%" },
         ) { prefs.keyboardHeightScale = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_key_borders_title),
+            initialChecked = prefs.showKeyBorders,
+        ) { prefs.showKeyBorders = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_two_row_candidates_title),
+            initialChecked = prefs.twoRowCandidates,
+        ) { prefs.twoRowCandidates = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_flick_guide_title),
+            initialChecked = prefs.showFlickGuide,
+        ) { prefs.showFlickGuide = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_popup_title),
+            initialChecked = prefs.showPopup,
+        ) { prefs.showPopup = it }
+    }
+
+    private fun buildOperationSection(container: LinearLayout) {
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_operation))
+
+        SettingsUi.addSliderRow(
+            container,
+            title = getString(R.string.settings_flick_sensitivity_title),
+            min = 60,
+            max = 170,
+            initial = prefs.flickSensitivity,
+            formatValue = { "$it%" },
+        ) { prefs.flickSensitivity = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_vibration_title),
+            initialChecked = prefs.vibrationEnabled,
+        ) { prefs.vibrationEnabled = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_sound_title),
+            initialChecked = prefs.keySoundEnabled,
+        ) { prefs.keySoundEnabled = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_half_space_title),
+            initialChecked = prefs.useHalfWidthSpace,
+        ) { prefs.useHalfWidthSpace = it }
     }
 
     private fun buildDictionarySection(container: LinearLayout) {
@@ -334,6 +366,7 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.settings_learning_clear_confirm)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
+                    NextWordHistoryStore.getInstance(this).clear()
                     mozc.clearLearningHistory {
                         Toast.makeText(this, R.string.settings_learning_cleared, Toast.LENGTH_SHORT).show()
                     }

@@ -6,11 +6,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
@@ -37,9 +39,18 @@ class SymbolKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var showKeyBorders: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                rowKeyViews.flatten().forEach { it.invalidate() }
+            }
+        }
+
     var onLiteral: (String) -> Unit = {}
     var onCommand: (SymbolCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
+    var onKeyTouchFeedback: () -> Unit = {}
 
     private sealed interface Action {
         data class Text(val text: String) : Action
@@ -185,6 +196,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 activeKeyView = hit
                 hit.isKeyPressed = true
                 hit.invalidate()
+                onKeyTouchFeedback()
                 return true
             }
             MotionEvent.ACTION_UP -> {
@@ -251,7 +263,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
             val padX = dp(2.4f)
             val padY = dp(3.5f)
             val radius = when {
-                spec.isEnter -> min(w - padX * 2f, h - padY * 2f) * 0.48f
+                spec.isEnter -> dp(10f)
                 spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
                 else -> dp(7f)
             }
@@ -265,12 +277,24 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 spec.isSpecial -> palette.specialKey
                 else -> palette.key
             }
-            shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-            shadowPaint.color = palette.keyShadow
-            canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
+            if (showKeyBorders) {
+                shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
+                shadowPaint.color = palette.keyShadow
+                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
-            bgPaint.color = fill
-            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+                bgPaint.color = fill
+                canvas.drawRoundRect(rect, radius, radius, bgPaint)
+            } else {
+                val flatFill = when {
+                    spec.isEnter || isKeyPressed -> fill
+                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 110)
+                    else -> 0
+                }
+                if (flatFill != 0) {
+                    bgPaint.color = flatFill
+                    canvas.drawRoundRect(rect, radius, radius, bgPaint)
+                }
+            }
 
             val ink = if (spec.isEnter) palette.enterText else palette.text
             val cx = rect.centerX()
@@ -287,10 +311,15 @@ class SymbolKeyboardView @JvmOverloads constructor(
                     KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.25f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
                     return
                 }
+                SymbolCommand.SPACE -> {
+                    KeyboardKeyIcons.drawSpaceBar(canvas, cx, cy, minDim * 0.22f, palette.subText, dp(2.0f), iconPaint, iconPath)
+                    return
+                }
                 else -> Unit
             }
 
-            val label = if (spec.isSpace) "␣" else spec.label
+            textPaint.typeface = Typeface.SANS_SERIF
+            val label = spec.label
             textPaint.color = if (spec.isSpace) palette.subText else ink
             textPaint.textSize = if (label.length >= 2) sp(13.5f) else sp(18.5f)
             val fm = textPaint.fontMetrics

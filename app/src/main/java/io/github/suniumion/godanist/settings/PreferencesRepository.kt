@@ -79,6 +79,10 @@ class PreferencesRepository(context: Context) {
         get() = prefs.getBoolean(KEY_FLICK_GUIDE, true)
         set(value) = prefs.edit().putBoolean(KEY_FLICK_GUIDE, value).apply()
 
+    var showKeyBorders: Boolean
+        get() = prefs.getBoolean(KEY_KEY_BORDERS, true)
+        set(value) = prefs.edit().putBoolean(KEY_KEY_BORDERS, value).apply()
+
     var showQwertyNumberRow: Boolean
         get() = prefs.getBoolean(KEY_QWERTY_NUMBER_ROW, false)
         set(value) = prefs.edit().putBoolean(KEY_QWERTY_NUMBER_ROW, value).apply()
@@ -87,9 +91,17 @@ class PreferencesRepository(context: Context) {
         get() = prefs.getBoolean(KEY_HALF_WIDTH_SPACE, false)
         set(value) = prefs.edit().putBoolean(KEY_HALF_WIDTH_SPACE, value).apply()
 
+    var twoRowCandidates: Boolean
+        get() = prefs.getBoolean(KEY_TWO_ROW_CANDIDATES, true)
+        set(value) = prefs.edit().putBoolean(KEY_TWO_ROW_CANDIDATES, value).apply()
+
     var keyboardHeightScale: Int
         get() = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(85, 120)
         set(value) = prefs.edit().putInt(KEY_HEIGHT_SCALE, value.coerceIn(85, 120)).apply()
+
+    var flickSensitivity: Int
+        get() = prefs.getInt(KEY_FLICK_SENSITIVITY, 100).coerceIn(60, 170)
+        set(value) = prefs.edit().putInt(KEY_FLICK_SENSITIVITY, value.coerceIn(60, 170)).apply()
 
     var userDictionaryEnabled: Boolean
         get() = prefs.getBoolean(KEY_USER_DICT_ENABLED, true)
@@ -109,9 +121,12 @@ class PreferencesRepository(context: Context) {
         const val KEY_VIBRATION = "key_vibration"
         const val KEY_POPUP = "show_popup"
         const val KEY_FLICK_GUIDE = "show_flick_guide"
+        const val KEY_KEY_BORDERS = "show_key_borders"
         const val KEY_QWERTY_NUMBER_ROW = "qwerty_number_row"
         const val KEY_HALF_WIDTH_SPACE = "half_width_space"
+        const val KEY_TWO_ROW_CANDIDATES = "two_row_candidates"
         const val KEY_HEIGHT_SCALE = "keyboard_height_scale"
+        const val KEY_FLICK_SENSITIVITY = "flick_sensitivity"
         const val KEY_USER_DICT_ENABLED = "user_dictionary_enabled"
         const val KEY_LEARNING_ENABLED = "learning_enabled"
     }

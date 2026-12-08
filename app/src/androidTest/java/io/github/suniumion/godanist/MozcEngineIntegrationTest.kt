@@ -128,4 +128,67 @@ class MozcEngineIntegrationTest {
             snap.candidates.any { it.value.contains("新型コロナ") },
         )
     }
+
+    @Test
+    fun numbersAndSymbolsKeepPredictionAlive() {
+        // 1. "こーひー" -> "コーヒー"
+        mozc.sendGodanCodeSync("k")
+        mozc.sendGodanCodeSync("o")
+        mozc.sendLiteralInJapaneseModeSync("ー")
+        mozc.sendGodanCodeSync("h")
+        mozc.sendGodanCodeSync("i")
+        val coffeeSnap = mozc.sendLiteralInJapaneseModeSync("ー")
+        assertTrue("Expected preedit to stay active for こーひー", coffeeSnap.hasPreedit)
+        assertTrue(
+            "Expected コーヒー in candidates for こーひー, got: ${coffeeSnap.candidates.map { it.value }}",
+            coffeeSnap.candidates.any { it.value == "コーヒー" },
+        )
+        mozc.resetContext()
+
+        // 2. "１２がつ" -> "12月"
+        mozc.sendLiteralInJapaneseModeSync("１")
+        mozc.sendLiteralInJapaneseModeSync("２")
+        for (code in listOf("g", "a", "t", "u")) {
+            mozc.sendGodanCodeSync(code)
+        }
+        val monthSnap = mozc.sendSpecialKeySync(SpecialKey.SPACE)
+        assertTrue("Expected preedit to stay active for 12がつ", monthSnap.hasPreedit)
+        assertTrue(
+            "Expected 12月 in candidates, got: ${monthSnap.candidates.map { it.value }}",
+            monthSnap.candidates.any { it.value.contains("12月") || it.value.contains("１２月") },
+        )
+        mozc.resetContext()
+
+        // 3. "きょう" + "、" keeps preedit alive
+        mozc.sendGodanCodeSync("ky")
+        mozc.sendGodanCodeSync("O")
+        val commaSnap = mozc.sendLiteralInJapaneseModeSync("、")
+        assertTrue(
+            "Expected preedit to stay active after '、' (rawPreedit='${commaSnap.rawPreedit}')",
+            commaSnap.hasPreedit,
+        )
+    }
+
+    @Test
+    fun partialSegmentSelectionMovesToNextSegmentInsteadOfCommittingAll() {
+        // "わたしはきょうとうきょうへいく" -> multiple segments
+        for (code in listOf("w", "a", "t", "a", "sh", "i", "h", "a", "ky", "O", "t", "O", "ky", "O", "h", "e", "i", "k", "u")) {
+            mozc.sendGodanCodeSync(code)
+        }
+        val converted = mozc.sendSpecialKeySync(SpecialKey.SPACE)
+        assertTrue("Expected multi-segment preedit", converted.hasPreedit)
+        assertTrue("Expected candidates for first segment", converted.candidates.isNotEmpty())
+
+        val afterFirstSelect = mozc.submitCandidateSync(converted.candidates.first().id)
+        assertTrue(
+            "Expected preedit to remain active and move to next segment, but committed='${afterFirstSelect.committedText}'",
+            afterFirstSelect.hasPreedit && afterFirstSelect.committedText == null,
+        )
+
+        val afterEnterMove = mozc.sendSpecialKeySync(SpecialKey.ENTER)
+        assertTrue(
+            "Expected ENTER on non-final segment to commit selected segment and keep remaining preedit, got committed='${afterEnterMove.committedText}', hasPreedit=${afterEnterMove.hasPreedit}, rawPreedit='${afterEnterMove.rawPreedit}'",
+            !afterEnterMove.committedText.isNullOrEmpty() && afterEnterMove.hasPreedit,
+        )
+    }
 }

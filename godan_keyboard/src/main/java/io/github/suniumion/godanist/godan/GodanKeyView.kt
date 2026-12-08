@@ -73,6 +73,14 @@ internal class GodanKeyView(
             }
         }
 
+    var showKeyBorders: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     var keySurfaceColor: Int = Color.WHITE
     var keyPressedColor: Int = 0xFFE0E6F0.toInt()
     var vowelSurfaceColor: Int = 0xFFE3ECFA.toInt()
@@ -89,8 +97,8 @@ internal class GodanKeyView(
         set(value) {
             if (field != value) {
                 field = value
-                centerPaint.typeface = value ?: Typeface.DEFAULT
-                hintPaint.typeface = value ?: Typeface.DEFAULT
+                centerPaint.typeface = value ?: Typeface.SANS_SERIF
+                hintPaint.typeface = value ?: Typeface.SANS_SERIF
                 invalidate()
             }
         }
@@ -105,11 +113,14 @@ internal class GodanKeyView(
 
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT
+        typeface = Typeface.SANS_SERIF
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT
+        typeface = Typeface.SANS_SERIF
+    }
+    private val hintBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
     }
 
     init {
@@ -147,13 +158,21 @@ internal class GodanKeyView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val padX = dp(3f)
-        val padY = dp(3.5f)
         val isEnter = (spec.center.action as? GodanSlotAction.Command)?.command == GodanCommand.ENTER
         val isGlobeIdle = spec.isDynamicGlobeMod && !hasComposingText
-        val radius = if (isEnter) min(w - padX * 2f, h - padY * 2f) * 0.48f else dp(8f)
+        val radius = if (isEnter) dp(10f) else dp(8f)
 
-        rect.set(padX, padY, w - padX, h - padY)
+        if (isEnter && !showKeyBorders) {
+            val enterW = (w * 0.72f).coerceAtMost(w - dp(12f))
+            val enterH = (h * 0.42f).coerceIn(dp(34f), dp(46f))
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            rect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+        } else {
+            val padX = dp(3f)
+            val padY = dp(3.5f)
+            rect.set(padX, padY, w - padX, h - padY)
+        }
 
         val effectiveFill = if (isKeyPressed) {
             when {
@@ -171,12 +190,17 @@ internal class GodanKeyView(
             }
         }
 
-        shadowRect.set(rect.left, rect.top + dp(1.0f), rect.right, rect.bottom + dp(1.0f))
-        shadowPaint.color = keyShadowColor
-        canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
+        if (showKeyBorders) {
+            shadowRect.set(rect.left, rect.top + dp(1.0f), rect.right, rect.bottom + dp(1.0f))
+            shadowPaint.color = keyShadowColor
+            canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
-        bgPaint.color = effectiveFill
-        canvas.drawRoundRect(rect, radius, radius, bgPaint)
+            bgPaint.color = effectiveFill
+            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+        } else if (isEnter || isKeyPressed) {
+            bgPaint.color = effectiveFill
+            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+        }
 
         val ink = when {
             isEnter -> enterInkColor
@@ -198,7 +222,7 @@ internal class GodanKeyView(
     private fun drawCenterContent(canvas: Canvas, ink: Int, hasHints: Boolean) {
         val cx = rect.centerX()
         val cy = rect.centerY()
-        val minDim = min(rect.width(), rect.height())
+        val minDim = min(width - dp(6f), height - dp(7f))
         val cmd = (spec.center.action as? GodanSlotAction.Command)?.command
         val stroke = dp(1.85f)
 
@@ -208,41 +232,55 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.UNDO -> {
-                KeyboardKeyIcons.drawUndo(canvas, cx, cy, minDim * 0.25f, ink, stroke, iconPaint, iconPath)
+                KeyboardKeyIcons.drawUndo(canvas, cx, cy, minDim * 0.23f, ink, dp(2.0f), iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.BACKSPACE -> {
-                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.26f, ink, stroke, iconPaint, iconPath)
+                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.23f, ink, stroke, iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.CURSOR_LEFT -> {
-                KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, minDim * 0.23f, pointRight = false, ink = ink, strokeWidth = stroke, paint = iconPaint, path = iconPath)
+                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.16f, pointRight = false, ink = ink, paint = iconPaint, path = iconPath)
                 return
             }
             cmd == GodanCommand.CURSOR_RIGHT -> {
-                KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, minDim * 0.23f, pointRight = true, ink = ink, strokeWidth = stroke, paint = iconPaint, path = iconPath)
+                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.16f, pointRight = true, ink = ink, paint = iconPaint, path = iconPath)
+                return
+            }
+            cmd == GodanCommand.SPACE && !hasComposingText -> {
+                KeyboardKeyIcons.drawSpaceBar(canvas, cx, cy, minDim * 0.22f, ink, dp(2.0f), iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.ENTER -> {
-                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.23f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
+                val enterIconR = if (showKeyBorders) minDim * 0.23f else min(rect.width(), rect.height()) * 0.28f
+                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, enterIconR, enterAction, ink, dp(2.0f), iconPaint, iconPath)
+                return
+            }
+            cmd == GodanCommand.MODE_SWITCH -> {
+                centerPaint.textSize = (minDim * 0.44f).coerceIn(sp(18f), sp(23f))
+                val fm = centerPaint.fontMetrics
+                val textBaseline = cy - (fm.ascent + fm.descent) * 0.5f
+                val wJp = centerPaint.measureText("あ")
+                val wEn = centerPaint.measureText("a")
+                val startX = cx - (wJp + wEn) * 0.5f
+                centerPaint.textAlign = Paint.Align.LEFT
+                centerPaint.color = ink
+                canvas.drawText("あ", startX, textBaseline, centerPaint)
+                centerPaint.color = ColorUtils.setAlphaComponent(ink, 110)
+                canvas.drawText("a", startX + wJp, textBaseline, centerPaint)
+                centerPaint.textAlign = Paint.Align.CENTER
                 return
             }
         }
 
         val text = when {
             spec.isDynamicGlobeMod -> "゛゜"
-            cmd == GodanCommand.SPACE && hasComposingText -> "変換"
-            cmd == GodanCommand.SPACE -> "空白"
+            cmd == GodanCommand.SPACE -> "変換"
             else -> spec.center.label
         }
-        val scale = when {
-            text.length >= 2 && hasHints -> 0.27f
-            text.length >= 2 -> 0.30f
-            hasHints -> 0.42f
-            else -> 0.46f
-        }
-        val maxSp = if (text.length >= 2) sp(16f) else sp(23.5f)
-        centerPaint.textSize = (minDim * scale).coerceIn(sp(13f), maxSp)
+        val scale = if (text.length >= 2) 0.38f else 0.48f
+        val maxSp = if (text.length >= 2) sp(19.5f) else sp(25f)
+        centerPaint.textSize = (minDim * scale).coerceIn(sp(14f), maxSp)
         centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER &&
             spec.role != GodanKeyRole.FUNCTION
         ) {
@@ -256,42 +294,58 @@ internal class GodanKeyView(
     }
 
     private fun drawDirectionalHints(canvas: Canvas, ink: Int) {
-        val hintSize = (min(rect.width(), rect.height()) * 0.19f).coerceIn(sp(9.5f), sp(12f))
+        val hintSize = (min(rect.width(), rect.height()) * 0.22f).coerceIn(sp(10.5f), sp(13f))
         hintPaint.textSize = hintSize
         val fm = hintPaint.fontMetrics
         val verticalCenterOffset = -(fm.ascent + fm.descent) * 0.5f
 
-        val padEdgeX = dp(5f)
-        val padEdgeY = dp(3f)
-        val dimInk = ColorUtils.setAlphaComponent(ink, 148)
+        val dimInk = ColorUtils.setAlphaComponent(ink, 185)
 
         fun drawHint(slot: GodanSlot?, dir: GodanDirection, x: Float, baselineY: Float) {
             if (slot == null || slot.label.isEmpty()) return
+            val labelSize = if (slot.label.length >= 2) hintSize * 0.80f else hintSize
+            hintPaint.textSize = labelSize
             val selected = isKeyPressed && activeDirection == dir
+            val pillCy = baselineY - verticalCenterOffset
             if (selected) {
                 hintPaint.color = accentColor
-                hintPaint.typeface = Typeface.create(customTypeface ?: Typeface.DEFAULT, Typeface.BOLD)
-                val pillRadius = hintSize * 0.85f
-                val pillCy = baselineY - verticalCenterOffset
+                hintPaint.typeface = Typeface.create(customTypeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                val pillRadius = labelSize * 0.88f
                 highlightPillPaint.color = ColorUtils.setAlphaComponent(accentColor, 40)
                 canvas.drawCircle(x, pillCy, pillRadius, highlightPillPaint)
             } else {
                 hintPaint.color = dimInk
-                hintPaint.typeface = customTypeface ?: Typeface.DEFAULT
+                hintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
+            }
+            if (slot.label == "、" || slot.label == "。") {
+                val boxHalf = labelSize * 0.41f
+                hintBoxPaint.color = if (selected) accentColor else dimInk
+                hintBoxPaint.strokeWidth = dp(0.85f)
+                canvas.drawRoundRect(
+                    x - boxHalf,
+                    pillCy - boxHalf,
+                    x + boxHalf,
+                    pillCy + boxHalf,
+                    dp(1.0f),
+                    dp(1.0f),
+                    hintBoxPaint,
+                )
             }
             canvas.drawText(slot.label, x, baselineY, hintPaint)
         }
 
-        val leftX = rect.left + padEdgeX + hintSize * 0.55f
-        val rightX = rect.right - padEdgeX - hintSize * 0.55f
+        val cx = rect.centerX()
+        val hintOffsetX = min(rect.width() * 0.25f, dp(18f))
+        val leftX = cx - hintOffsetX
+        val rightX = cx + hintOffsetX
         val midY = rect.centerY() + verticalCenterOffset
-        val upY = rect.top + padEdgeY - fm.ascent
-        val downY = rect.bottom - padEdgeY - fm.descent
+        val upY = rect.top + dp(3f) - fm.ascent
+        val downY = rect.bottom - dp(3f) - fm.descent
 
         drawHint(spec.left, GodanDirection.LEFT, leftX, midY)
         drawHint(spec.right, GodanDirection.RIGHT, rightX, midY)
-        drawHint(spec.up, GodanDirection.UP, rect.centerX(), upY)
-        drawHint(spec.down, GodanDirection.DOWN, rect.centerX(), downY)
+        drawHint(spec.up, GodanDirection.UP, cx, upY)
+        drawHint(spec.down, GodanDirection.DOWN, cx, downY)
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density

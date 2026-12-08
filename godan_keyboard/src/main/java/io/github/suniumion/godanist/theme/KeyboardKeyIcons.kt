@@ -86,15 +86,51 @@ object KeyboardKeyIcons {
         paint.color = ink
         paint.strokeWidth = strokeWidth
 
+        val topY = cy - r * 0.42f
+        val bottomY = cy + r * 0.44f
+        val tipX = cx - r * 0.78f
+        val arcRight = cx + r * 0.82f
+        val arcLeft = cx + r * 0.02f
+
         path.reset()
-        path.addArc(cx - r * 0.85f, cy - r * 0.62f, cx + r * 0.92f, cy + r * 0.92f, 195f, 225f)
+        path.moveTo(tipX, topY)
+        path.lineTo(cx + r * 0.42f, topY)
+        path.arcTo(arcLeft, topY, arcRight, bottomY, -90f, 180f, false)
+        path.lineTo(cx - r * 0.42f, bottomY)
         canvas.drawPath(path, paint)
-        val ax = cx - r * 0.82f
-        val ay = cy - r * 0.22f
+
+        val head = r * 0.38f
         path.reset()
-        path.moveTo(ax - r * 0.34f, ay - r * 0.10f)
-        path.lineTo(ax, ay + r * 0.28f)
-        path.lineTo(ax + r * 0.36f, ay - r * 0.04f)
+        path.moveTo(tipX + head, topY - head)
+        path.lineTo(tipX, topY)
+        path.lineTo(tipX + head, topY + head)
+        canvas.drawPath(path, paint)
+    }
+
+    fun drawSpaceBar(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        val halfW = r * 1.15f
+        val topY = cy - r * 0.14f
+        val bottomY = cy + r * 0.28f
+        path.reset()
+        path.moveTo(cx - halfW, topY)
+        path.lineTo(cx - halfW, bottomY)
+        path.lineTo(cx + halfW, bottomY)
+        path.lineTo(cx + halfW, topY)
         canvas.drawPath(path, paint)
     }
 
@@ -124,6 +160,31 @@ object KeyboardKeyIcons {
         path.moveTo(tipX - dir * head, cy - head)
         path.lineTo(tipX, cy)
         path.lineTo(tipX - dir * head, cy + head)
+        canvas.drawPath(path, paint)
+    }
+
+    fun drawTriangleHorizontal(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        pointRight: Boolean,
+        ink: Int,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.FILL
+        paint.color = ink
+
+        val dir = if (pointRight) 1f else -1f
+        val tipX = cx + dir * r * 0.78f
+        val baseX = cx - dir * r * 0.62f
+        val halfH = r * 0.76f
+        path.reset()
+        path.moveTo(tipX, cy)
+        path.lineTo(baseX, cy - halfH)
+        path.lineTo(baseX, cy + halfH)
+        path.close()
         canvas.drawPath(path, paint)
     }
 

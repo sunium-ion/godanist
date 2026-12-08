@@ -13,7 +13,10 @@
     <string name="settings_setup_select_button">Switch keyboard</string>
     <string name="settings_setup_ready">Godanist is active and ready</string>
 
-    <string name="settings_section_languages">Languages &amp; Keyboards</string>
+    <string name="settings_section_languages">Layout &amp; Keyboards</string>
+    <string name="settings_section_theme">Theme</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_operation">Operation &amp; Input</string>
     <string name="settings_jp_keyboard_title">Japanese keyboard</string>
     <string name="settings_jp_godan">Godan</string>
     <string name="settings_jp_romaji">Japanese Romaji (QWERTY)</string>
@@ -32,10 +35,13 @@
     <string name="settings_sound_title">Sound on keypress</string>
     <string name="settings_vibration_title">Haptic feedback on keypress</string>
     <string name="settings_popup_title">Popup on keypress</string>
+    <string name="settings_key_borders_title">Key borders (off for flat style)</string>
     <string name="settings_flick_guide_title">Show Godan directional hints</string>
     <string name="settings_number_row_title">QWERTY number row</string>
     <string name="settings_half_space_title">Use half-width space in Japanese mode</string>
+    <string name="settings_two_row_candidates_title">Two-row candidate bar</string>
     <string name="settings_height_title">Keyboard height</string>
+    <string name="settings_flick_sensitivity_title">Flick sensitivity</string>
 
     <string name="settings_section_dictionary">Dictionary &amp; Learning</string>
     <string name="settings_user_dict_enable_title">Use personal dictionary</string>

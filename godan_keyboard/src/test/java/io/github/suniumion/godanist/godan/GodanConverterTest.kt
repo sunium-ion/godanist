@@ -147,15 +147,33 @@ class GodanConverterTest {
         assertNull(r4c3.down)
 
         val r0c2 = keys.first { it.row == 0 && it.col == 2 }
-        assertNull(r0c2.left)
+        assertEquals(GodanSlotAction.Code("gy"), r0c2.left?.action)
         assertEquals(GodanSlotAction.Code("ky"), r0c2.up?.action)
         val r1c2 = keys.first { it.row == 1 && it.col == 2 }
-        assertNull(r1c2.left)
+        assertEquals(GodanSlotAction.Code("j"), r1c2.left?.action)
         assertEquals(GodanSlotAction.Code("sh"), r1c2.up?.action)
         val r2c2 = keys.first { it.row == 2 && it.col == 2 }
-        assertNull(r2c2.left)
+        assertEquals(GodanSlotAction.Code("Q"), r2c2.left?.action)
         assertEquals(GodanSlotAction.Code("ch"), r2c2.up?.action)
-        assertNull(r3c2.left)
+        assertEquals(GodanSlotAction.Code("ny"), r3c2.left?.action)
+        assertEquals(GodanSlotAction.Code("Q"), keys.first { it.row == 2 && it.col == 2 }.left?.action)
+
+        val r0c1 = keys.first { it.row == 0 && it.col == 1 }
+        assertEquals(GodanSlotAction.Code("$"), r0c1.left?.action)
+        assertEquals(GodanSlotAction.Code("A"), r0c1.right?.action)
+        val r1c1 = keys.first { it.row == 1 && it.col == 1 }
+        assertEquals(GodanSlotAction.Code("%"), r1c1.left?.action)
+        assertEquals(GodanSlotAction.Code("Y"), r1c1.right?.action)
+        val r2c1 = keys.first { it.row == 2 && it.col == 1 }
+        assertEquals(GodanSlotAction.Code("&"), r2c1.left?.action)
+        assertEquals(GodanSlotAction.Code("U"), r2c1.right?.action)
+        val r3c1 = keys.first { it.row == 3 && it.col == 1 }
+        assertEquals(GodanSlotAction.Code("="), r3c1.left?.action)
+        assertEquals(GodanSlotAction.Code("E"), r3c1.right?.action)
+        assertEquals(GodanSlotAction.Code("Z"), r3c1.down?.action)
+        val r4c1 = keys.first { it.row == 4 && it.col == 1 }
+        assertEquals(GodanSlotAction.Code("@"), r4c1.left?.action)
+        assertEquals(GodanSlotAction.Code("O"), r4c1.right?.action)
     }
 
     @Test

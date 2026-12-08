@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -32,8 +33,11 @@ import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyMode
 import io.github.suniumion.godanist.keyboard.SymbolCommand
 import io.github.suniumion.godanist.keyboard.SymbolKeyboardView
+import io.github.suniumion.godanist.mozc.GeneralNextWordPredictor
+import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
+import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.settings.JapaneseKeyboardMode
 import io.github.suniumion.godanist.settings.OneHandedMode
 import io.github.suniumion.godanist.settings.PreferencesRepository
@@ -58,6 +62,7 @@ class GodanistImeService : InputMethodService(),
 
     private lateinit var prefs: PreferencesRepository
     private lateinit var mozc: MozcSessionManager
+    private lateinit var nextWordHistory: NextWordHistoryStore
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var imeShell: LinearLayout
@@ -71,14 +76,18 @@ class GodanistImeService : InputMethodService(),
     private var layerBeforeSymbols: ActiveLayer = ActiveLayer.GODAN
     private var isJapaneseMode: Boolean = true
     private val editorSync = ImeEditorSync()
+    private var prevCommittedToken: String = ""
+    private var lastCommittedToken: String = ""
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var deleteRepeatRunnable: Runnable? = null
+    private var lastHapticMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
         prefs = PreferencesRepository(this)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
+        nextWordHistory = NextWordHistoryStore.getInstance(this)
 
         val palette = resolveCurrentPalette()
         mozc = MozcSessionManager.getInstance(this).apply {
@@ -97,10 +106,16 @@ class GodanistImeService : InputMethodService(),
         candidateBar = CandidateBarView(this).apply {
             onCandidateClick = { item ->
                 performKeyFeedback()
-                mozc.submitCandidate(item.id)
+                if (item.isSyntheticNwp) {
+                    commitSyntheticNwpCandidate(item.value)
+                } else {
+                    mozc.submitCandidate(item.id)
+                }
             }
             onCandidateLongClick = { item ->
-                confirmDeleteLearnedCandidate(item.id, item.value)
+                if (!item.isSyntheticNwp || item.learnedHistoryKey != null) {
+                    confirmDeleteLearnedCandidate(item)
+                }
             }
             onOpenSettings = {
                 val intent = Intent(this@GodanistImeService, SettingsActivity::class.java).apply {
@@ -125,27 +140,28 @@ class GodanistImeService : InputMethodService(),
             onExpandChanged = { expanded ->
                 updateHeightsForExpansion(expanded)
             }
+            onHasCandidatesChanged = {
+                updateHeightsForExpansion(isExpanded)
+            }
         }
 
         keyboardContainer = FrameLayout(this)
 
         godanView = GodanKeyboardView(this).apply {
             onCode = { code ->
-                performKeyFeedback()
                 mozc.sendGodanCode(code, precedingTextIfStartingComposition())
             }
             onLiteral = { literal ->
-                performKeyFeedback()
-                commitLiteralText(literal)
+                mozc.sendLiteralInJapaneseMode(literal, precedingTextIfStartingComposition())
             }
             onCommand = { cmd -> handleGodanCommand(cmd) }
             onDeleteRepeat = { active -> setDeleteRepeat(active) }
             onSlotTouchFeedback = { performKeyFeedback() }
+            onStepFeedback = { performStepFeedback() }
         }
 
         qwertyView = QwertyKeyboardView(this).apply {
             onChar = { ch ->
-                performKeyFeedback()
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
                     mozc.sendChar(ch, precedingTextIfStartingComposition())
                 } else {
@@ -153,14 +169,20 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             onCommand = { cmd -> handleQwertyCommand(cmd) }
+            onKeyTouchFeedback = { performKeyFeedback() }
+            onStepFeedback = { performStepFeedback() }
         }
 
         symbolView = SymbolKeyboardView(this).apply {
             onLiteral = { text ->
-                performKeyFeedback()
-                commitLiteralText(text)
+                if (isJapaneseMode) {
+                    mozc.sendLiteralInJapaneseMode(text, precedingTextIfStartingComposition())
+                } else {
+                    commitLiteralText(text)
+                }
             }
             onCommand = { cmd -> handleSymbolCommand(cmd) }
+            onKeyTouchFeedback = { performKeyFeedback() }
         }
 
         keyboardContainer.addView(godanView, matchParentParams())
@@ -196,6 +218,7 @@ class GodanistImeService : InputMethodService(),
         super.onStartInputView(info, restarting)
         mozc.onSnapshot = ::applyMozcSnapshot
         editorSync.onStartInput(info)
+        resetCommitHistoryChain()
 
         val isPasswordOrIncognito = isIncognitoEditor(info)
         mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isPasswordOrIncognito)
@@ -226,6 +249,8 @@ class GodanistImeService : InputMethodService(),
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         setDeleteRepeat(false)
+        resetCommitHistoryChain()
+        nextWordHistory.flushSync()
         mozc.syncData()
         editorSync.clearComposingFlag()
         if (::godanView.isInitialized) godanView.hasComposingText = false
@@ -245,6 +270,7 @@ class GodanistImeService : InputMethodService(),
         when (editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT -> return
             ImeEditorSync.SelectionAction.RESET_ACTIVE_COMPOSITION -> {
+                resetCommitHistoryChain()
                 currentInputConnection?.finishComposingText()
                 mozc.revertAndReset()
                 if (::godanView.isInitialized) godanView.hasComposingText = false
@@ -252,10 +278,12 @@ class GodanistImeService : InputMethodService(),
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.CLEAR_SELECTION_NON_EMPTY -> {
+                resetCommitHistoryChain()
                 mozc.resetContext()
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
+                resetCommitHistoryChain()
                 if (isJapaneseMode && !isIncognitoEditor(currentInputEditorInfo)) {
                     val preceding = currentPrecedingText()
                     if (preceding.isNotEmpty()) {
@@ -285,18 +313,15 @@ class GodanistImeService : InputMethodService(),
         setDeleteRepeat(false)
         prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
         mozc.onSnapshot = null
+        nextWordHistory.flushSync()
         mozc.syncData()
         super.onDestroy()
     }
 
     private fun handleGodanCommand(cmd: GodanCommand) {
         when (cmd) {
-            GodanCommand.UNDO -> {
-                performKeyFeedback()
-                mozc.sendUndo()
-            }
+            GodanCommand.UNDO -> mozc.sendUndo()
             GodanCommand.BACKSPACE -> {
-                performKeyFeedback()
                 if (editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
                 } else {
@@ -320,18 +345,12 @@ class GodanistImeService : InputMethodService(),
             GodanCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
             GodanCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
             GodanCommand.SYMBOL_LAYER -> {
-                performKeyFeedback()
-                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
             }
-            GodanCommand.MODE_SWITCH -> {
-                performKeyFeedback()
-                toggleLanguageMode()
-            }
+            GodanCommand.MODE_SWITCH -> toggleLanguageMode()
             GodanCommand.SPACE -> {
-                performKeyFeedback()
                 if (editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
                 } else {
@@ -339,24 +358,19 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             GodanCommand.ENTER -> {
-                performKeyFeedback()
                 if (editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
                 } else {
                     performEditorEnter()
                 }
             }
-            GodanCommand.SHOW_IME_PICKER -> {
-                performKeyFeedback()
-                showInputMethodPicker()
-            }
+            GodanCommand.SHOW_IME_PICKER -> showInputMethodPicker()
         }
     }
 
     private fun handleQwertyCommand(cmd: QwertyCommand) {
         when (cmd) {
             QwertyCommand.BACKSPACE -> {
-                performKeyFeedback()
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
                 } else {
@@ -364,7 +378,6 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             QwertyCommand.ENTER -> {
-                performKeyFeedback()
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
                 } else {
@@ -372,7 +385,6 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             QwertyCommand.SPACE -> {
-                performKeyFeedback()
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
                 } else {
@@ -380,20 +392,12 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             QwertyCommand.SYMBOL_LAYER -> {
-                performKeyFeedback()
-                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
             }
-            QwertyCommand.MODE_SWITCH -> {
-                performKeyFeedback()
-                toggleLanguageMode()
-            }
-            QwertyCommand.SHOW_IME_PICKER -> {
-                performKeyFeedback()
-                showInputMethodPicker()
-            }
+            QwertyCommand.MODE_SWITCH -> toggleLanguageMode()
+            QwertyCommand.SHOW_IME_PICKER -> showInputMethodPicker()
             QwertyCommand.CURSOR_LEFT -> {
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.VIRTUAL_LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
@@ -415,27 +419,40 @@ class GodanistImeService : InputMethodService(),
     private fun handleSymbolCommand(cmd: SymbolCommand) {
         when (cmd) {
             SymbolCommand.BACK_TO_PREVIOUS -> {
-                performKeyFeedback()
                 activeLayer = layerBeforeSymbols
                 updateActiveLayerViews()
             }
             SymbolCommand.BACKSPACE -> {
-                performKeyFeedback()
-                performEditorBackspace()
+                if (isJapaneseMode && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+                } else {
+                    performEditorBackspace()
+                }
             }
             SymbolCommand.SPACE -> {
-                performKeyFeedback()
-                commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
+                if (isJapaneseMode && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
+                } else {
+                    commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
+                }
             }
             SymbolCommand.ENTER -> {
-                performKeyFeedback()
-                performEditorEnter()
+                if (isJapaneseMode && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
+                } else {
+                    performEditorEnter()
+                }
             }
             SymbolCommand.TOGGLE_PAGE -> Unit
         }
     }
 
     private fun applyMozcSnapshot(snapshot: MozcUiSnapshot) {
+        if (snapshot.deletePrecedingLength > 0) {
+            resetCommitHistoryChain()
+        } else if (!snapshot.committedText.isNullOrEmpty()) {
+            recordCommittedToken(snapshot.committedText)
+        }
         editorSync.applyMozcSnapshot(currentInputConnection, snapshot)
 
         if (::godanView.isInitialized) {
@@ -445,7 +462,8 @@ class GodanistImeService : InputMethodService(),
             qwertyView.hasComposingText = snapshot.hasPreedit
         }
         if (::candidateBar.isInitialized) {
-            candidateBar.submitCandidates(snapshot.candidates, snapshot.focusedCandidateIndex)
+            val candidates = enrichCandidatesWithNwp(snapshot)
+            candidateBar.submitCandidates(candidates, snapshot.focusedCandidateIndex)
         }
 
         when (snapshot.unconsumedFallbackAction) {
@@ -458,10 +476,92 @@ class GodanistImeService : InputMethodService(),
             MozcUiSnapshot.FallbackAction.CURSOR_RIGHT -> moveEditorCursor(+1)
             null -> Unit
         }
+        if (!snapshot.unconsumedLiteralText.isNullOrEmpty()) {
+            commitLiteralText(snapshot.unconsumedLiteralText)
+        }
     }
 
-    private fun commitLiteralText(text: String) {
+    private fun enrichCandidatesWithNwp(snapshot: MozcUiSnapshot): List<MozcCandidateItem> {
+        if (snapshot.hasPreedit ||
+            !isJapaneseMode ||
+            isIncognitoEditor(currentInputEditorInfo) ||
+            (!snapshot.isZeroQuery && !snapshot.isNwpContext)
+        ) {
+            return snapshot.candidates
+        }
+        val preceding = currentPrecedingText().ifEmpty { snapshot.committedText.orEmpty() }
+        if (preceding.isEmpty()) return snapshot.candidates
+
+        val learningAllowed = prefs.learningEnabled && ::nextWordHistory.isInitialized
+        val learnedAll = if (learningAllowed) {
+            nextWordHistory.predict(preceding, prevCommittedToken, lastCommittedToken, maxResults = 8)
+        } else {
+            emptyList()
+        }
+        val twoTokenKey = if (prevCommittedToken.isNotEmpty() && lastCommittedToken.isNotEmpty()) {
+            prevCommittedToken + lastCommittedToken
+        } else {
+            ""
+        }
+        val highSpecLearned = learnedAll.filter {
+            it.key == twoTokenKey || (lastCommittedToken.isNotEmpty() && it.key.length > lastCommittedToken.length)
+        }
+        val otherLearned = learnedAll.filterNot { it in highSpecLearned }
+        val general = GeneralNextWordPredictor.predict(preceding)
+
+        val maxCandidates = 18
+        val seen = HashSet<String>(maxCandidates * 2)
+        val merged = ArrayList<MozcCandidateItem>(maxCandidates)
+        var synthIdx = 0
+
+        fun addSynthetic(value: String, learnedKey: String?) {
+            if (merged.size >= maxCandidates) return
+            if (seen.add(value)) {
+                merged.add(
+                    MozcCandidateItem(
+                        id = -1000 - synthIdx++,
+                        value = value,
+                        isSyntheticNwp = true,
+                        learnedHistoryKey = learnedKey,
+                    ),
+                )
+            }
+        }
+
+        for (item in highSpecLearned) {
+            addSynthetic(item.value, item.key)
+        }
+        for (cand in snapshot.candidates) {
+            if (merged.size >= maxCandidates) break
+            if (seen.add(cand.value)) {
+                merged.add(cand)
+            }
+        }
+        for (item in otherLearned) {
+            addSynthetic(item.value, item.key)
+        }
+        for (value in general) {
+            addSynthetic(value, null)
+        }
+        return merged
+    }
+
+    private fun commitSyntheticNwpCandidate(text: String) {
+        recordCommittedToken(text)
+        commitLiteralText(text, resetHistoryChain = false)
+        if (isJapaneseMode && !isIncognitoEditor(currentInputEditorInfo)) {
+            val preceding = currentPrecedingText().ifEmpty { text }
+            if (preceding.isNotEmpty()) {
+                mozc.requestNextWordPrediction(preceding)
+            }
+        }
+    }
+
+    private fun commitLiteralText(text: String, resetHistoryChain: Boolean = true) {
         val ic = currentInputConnection ?: return
+        if (resetHistoryChain) {
+            resetCommitHistoryChain()
+        }
         if (editorSync.hasPreeditInEditor) {
             ic.finishComposingText()
             editorSync.clearComposingFlag()
@@ -483,6 +583,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun performEditorBackspace() {
         val ic = currentInputConnection ?: return
+        resetCommitHistoryChain()
         mozc.resetContext()
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         val selected = ic.getSelectedText(0)
@@ -496,6 +597,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun performEditorEnter() {
         val ic = currentInputConnection ?: return
+        resetCommitHistoryChain()
         mozc.resetContext()
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         val info = currentInputEditorInfo
@@ -527,6 +629,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun toggleLanguageMode() {
+        resetCommitHistoryChain()
         finishAndResetComposition()
         isJapaneseMode = !isJapaneseMode
         syncLayerWithLanguageMode()
@@ -574,17 +677,22 @@ class GodanistImeService : InputMethodService(),
         imeShell.setBackgroundColor(palette.background)
         candidateBar.setPalette(palette)
         candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
+        candidateBar.setTwoRowMode(prefs.twoRowCandidates)
 
         godanView.setPalette(palette)
         godanView.layoutStyle = prefs.godanLayoutStyle
         godanView.showPopup = prefs.showPopup
         godanView.showDirectionalHints = prefs.showFlickGuide
+        godanView.showKeyBorders = prefs.showKeyBorders
+        godanView.flickSensitivityValue = prefs.flickSensitivity
 
         qwertyView.setPalette(palette)
         qwertyView.showPopup = prefs.showPopup
         qwertyView.showNumberRow = prefs.showQwertyNumberRow
+        qwertyView.showKeyBorders = prefs.showKeyBorders
 
         symbolView.setPalette(palette)
+        symbolView.showKeyBorders = prefs.showKeyBorders
 
         val oneHanded = prefs.oneHandedMode
         val shellLp = imeShell.layoutParams as FrameLayout.LayoutParams
@@ -615,7 +723,8 @@ class GodanistImeService : InputMethodService(),
             barLp.height = dp(46) + kbdHeight
             keyboardContainer.isVisible = false
         } else {
-            barLp.height = dp(46)
+            val useTwoRows = ::candidateBar.isInitialized && prefs.twoRowCandidates && candidateBar.hasCandidates
+            barLp.height = if (useTwoRows) dp(80) else dp(46)
             kbdLp.height = kbdHeight
             keyboardContainer.isVisible = true
         }
@@ -650,7 +759,7 @@ class GodanistImeService : InputMethodService(),
                 } else {
                     performEditorBackspace()
                 }
-                performKeyFeedback()
+                performStepFeedback()
                 mainHandler.postDelayed(this, 65L)
             }
         }
@@ -660,10 +769,16 @@ class GodanistImeService : InputMethodService(),
 
     private fun performKeyFeedback() {
         if (prefs.vibrationEnabled && ::rootContainer.isInitialized) {
-            rootContainer.performHapticFeedback(
-                HapticFeedbackConstants.KEYBOARD_TAP,
-                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING,
-            )
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastHapticMs >= 16L) {
+                lastHapticMs = now
+                val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    HapticFeedbackConstants.KEYBOARD_PRESS
+                } else {
+                    HapticFeedbackConstants.KEYBOARD_TAP
+                }
+                rootContainer.performHapticFeedback(effect)
+            }
         }
         if (prefs.keySoundEnabled) {
             val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -671,16 +786,40 @@ class GodanistImeService : InputMethodService(),
         }
     }
 
+    private fun performStepFeedback() {
+        if (!prefs.vibrationEnabled || !::rootContainer.isInitialized) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHapticMs < 32L) return
+        lastHapticMs = now
+        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            HapticFeedbackConstants.TEXT_HANDLE_MOVE
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        rootContainer.performHapticFeedback(effect)
+    }
+
     private fun showInputMethodPicker() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showInputMethodPicker()
     }
 
-    private fun confirmDeleteLearnedCandidate(candidateId: Int, text: String) {
+    private fun confirmDeleteLearnedCandidate(item: MozcCandidateItem) {
         val dialog = AlertDialog.Builder(this)
-            .setMessage(getString(R.string.candidate_delete_confirm, text))
+            .setMessage(getString(R.string.candidate_delete_confirm, item.value))
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                mozc.deleteCandidateFromHistory(candidateId)
+                val preceding = currentPrecedingText()
+                if (!item.isSyntheticNwp) {
+                    mozc.deleteCandidateFromHistory(item.id)
+                    if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
+                        nextWordHistory.deleteValueForPreceding(preceding, item.value)
+                    }
+                } else if (item.learnedHistoryKey != null && ::nextWordHistory.isInitialized) {
+                    nextWordHistory.deleteTransition(item.learnedHistoryKey, item.value)
+                    if (preceding.isNotEmpty()) {
+                        mozc.requestNextWordPrediction(preceding)
+                    }
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -691,6 +830,31 @@ class GodanistImeService : InputMethodService(),
             win.attributes = attrs
         }
         dialog.show()
+    }
+
+    private fun resetCommitHistoryChain() {
+        prevCommittedToken = ""
+        lastCommittedToken = ""
+    }
+
+    private fun recordCommittedToken(token: String) {
+        if (token.isEmpty()) return
+        val last = token.last()
+        if (last == '。' || last == '！' || last == '？' || last == '!' || last == '?' ||
+            last == '、' || last == '\n' || last == '\r' || last == ' ' || last == '　'
+        ) {
+            resetCommitHistoryChain()
+            return
+        }
+        if (::nextWordHistory.isInitialized &&
+            prefs.learningEnabled &&
+            !isIncognitoEditor(currentInputEditorInfo) &&
+            isJapaneseMode
+        ) {
+            nextWordHistory.recordTransition(prevCommittedToken, lastCommittedToken, token)
+        }
+        prevCommittedToken = lastCommittedToken
+        lastCommittedToken = token
     }
 
     private fun precedingTextIfStartingComposition(): String =

@@ -12,6 +12,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Capability
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Command
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Context as MozcContext
+import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.DecoderExperimentParams
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Input
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
@@ -28,6 +29,8 @@ data class MozcCandidateItem(
     val id: Int,
     val value: String,
     val description: String = "",
+    val isSyntheticNwp: Boolean = false,
+    val learnedHistoryKey: String? = null,
 )
 
 data class MozcUiSnapshot(
@@ -41,7 +44,9 @@ data class MozcUiSnapshot(
     val candidates: List<MozcCandidateItem>,
     val focusedCandidateIndex: Int,
     val isZeroQuery: Boolean,
+    val isNwpContext: Boolean = false,
     val unconsumedFallbackAction: FallbackAction? = null,
+    val unconsumedLiteralText: String? = null,
 ) {
     enum class FallbackAction {
         BACKSPACE,
@@ -67,6 +72,9 @@ class MozcSessionManager internal constructor(
     private var currentCompositionMode: CompositionMode = CompositionMode.HIRAGANA
     private var currentIncognito: Boolean = false
     private var lastPendingTailAscii: String = ""
+    private var lastSegmentCount: Int = 0
+    private var lastHighlightedSegmentIndex: Int = -1
+    private var lastFocusedCandidateId: Int = -1
     private var modeInitialized: Boolean = false
 
     @Volatile
@@ -155,6 +163,13 @@ class MozcSessionManager internal constructor(
 
     fun sendCharSync(ch: Char, precedingText: String = ""): MozcUiSnapshot =
         executor.submit(Callable { sendCharsLocked(ch.toString(), precedingText) }).get()
+
+    fun sendLiteralInJapaneseMode(text: String, precedingText: String = "") {
+        dispatch { sendLiteralInJapaneseModeLocked(text, precedingText) }
+    }
+
+    fun sendLiteralInJapaneseModeSync(text: String, precedingText: String = ""): MozcUiSnapshot =
+        executor.submit(Callable { sendLiteralInJapaneseModeLocked(text, precedingText) }).get()
 
     fun sendSpecialKey(specialKey: SpecialKey, fallback: MozcUiSnapshot.FallbackAction? = null) {
         dispatch { sendSpecialKeyLocked(specialKey, fallback) }
@@ -329,6 +344,10 @@ class MozcSessionManager internal constructor(
     }
 
     private fun applyRequestLocked() {
+        val experimentParams = DecoderExperimentParams.newBuilder()
+            .setEnableWeekdayZeroQueryPrediction(true)
+            .setUserHistoryEnableCompoundNounPartialMatch(true)
+            .build()
         val req = Request.newBuilder()
             .setZeroQuerySuggestion(true)
             .setMixedConversion(true)
@@ -338,6 +357,7 @@ class MozcSessionManager internal constructor(
             .setKanaModifierInsensitiveConversion(currentTable == SpecialRomanjiTable.GODAN_TO_HIRAGANA)
             .setSpaceOnAlphanumeric(Request.SpaceOnAlphanumeric.COMMIT)
             .setCrossingEdgeBehavior(Request.CrossingEdgeBehavior.COMMIT_WITHOUT_CONSUMING)
+            .setDecoderExperimentParams(experimentParams)
             .build()
 
         evalRawLocked(
@@ -352,6 +372,14 @@ class MozcSessionManager internal constructor(
         val cfg = Config.newBuilder()
             .setSessionKeymap(Config.SessionKeymap.MOBILE)
             .setIncognitoMode(currentIncognito)
+            .setHistoryLearningLevel(
+                if (currentIncognito) {
+                    Config.HistoryLearningLevel.READ_ONLY
+                } else {
+                    Config.HistoryLearningLevel.DEFAULT_HISTORY
+                },
+            )
+            .setSuggestionsSize(9)
             .setUseDictionarySuggest(true)
             .setUseHistorySuggest(!currentIncognito)
             .setUseEmojiConversion(true)
@@ -407,11 +435,75 @@ class MozcSessionManager internal constructor(
         return toSnapshot(lastOut, committedOverride = committedBuffer.toString().ifEmpty { null })
     }
 
+    private fun sendLiteralInJapaneseModeLocked(text: String, precedingText: String): MozcUiSnapshot {
+        ensureSessionLocked()
+        if (text.isEmpty()) {
+            return MozcUiSnapshot(
+                consumed = false,
+                preeditText = null,
+                rawPreedit = "",
+                hasPreedit = false,
+                pendingTailAscii = lastPendingTailAscii,
+                committedText = null,
+                deletePrecedingLength = 0,
+                candidates = emptyList(),
+                focusedCandidateIndex = -1,
+                isZeroQuery = false,
+            )
+        }
+
+        val keyBuilder = KeyEvent.newBuilder()
+        if (text.length == 1) {
+            val ch = text[0]
+            val asciiDigit = when (ch) {
+                in '0'..'9' -> ch
+                in '０'..'９' -> ('0'.code + (ch.code - '０'.code)).toChar()
+                else -> null
+            }
+            if (asciiDigit != null) {
+                keyBuilder.setKeyCode(asciiDigit.code)
+            } else {
+                keyBuilder.setKeyString(text).setInputStyle(KeyEvent.InputStyle.AS_IS)
+            }
+        } else {
+            keyBuilder.setKeyString(text).setInputStyle(KeyEvent.InputStyle.AS_IS)
+        }
+
+        val input = Input.newBuilder()
+            .setType(Input.CommandType.SEND_KEY)
+            .setId(sessionId)
+            .setKey(keyBuilder)
+        if (precedingText.isNotEmpty()) {
+            input.setContext(MozcContext.newBuilder().setPrecedingText(precedingText))
+        }
+        val out = evalRawLocked(input)
+        val noResult = !out.hasResult() || out.result.value.isEmpty()
+        val fallbackLiteral = if (!out.consumed && !out.hasPreedit() && noResult) text else null
+        return toSnapshot(out, unconsumedLiteralText = fallbackLiteral)
+    }
+
     private fun sendSpecialKeyLocked(
         specialKey: SpecialKey,
         fallback: MozcUiSnapshot.FallbackAction?,
     ): MozcUiSnapshot {
         ensureSessionLocked()
+        if (specialKey == SpecialKey.ENTER &&
+            lastSegmentCount > 1 &&
+            lastHighlightedSegmentIndex in 0 until (lastSegmentCount - 1) &&
+            lastFocusedCandidateId >= 0
+        ) {
+            val out = evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.SUBMIT_CANDIDATE)
+                            .setId(lastFocusedCandidateId),
+                    ),
+            )
+            return toSnapshot(out, isNwpRequest = true)
+        }
         val out = evalRawLocked(
             Input.newBuilder()
                 .setType(Input.CommandType.SEND_KEY)
@@ -423,6 +515,25 @@ class MozcSessionManager internal constructor(
 
     private fun submitCandidateLocked(candidateId: Int): MozcUiSnapshot {
         ensureSessionLocked()
+        if (lastSegmentCount > 1 && lastHighlightedSegmentIndex in 0 until (lastSegmentCount - 1)) {
+            evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_COMMAND)
+                    .setId(sessionId)
+                    .setCommand(
+                        SessionCommand.newBuilder()
+                            .setType(SessionCommand.CommandType.SELECT_CANDIDATE)
+                            .setId(candidateId),
+                    ),
+            )
+            val movedOut = evalRawLocked(
+                Input.newBuilder()
+                    .setType(Input.CommandType.SEND_KEY)
+                    .setId(sessionId)
+                    .setKey(KeyEvent.newBuilder().setSpecialKey(SpecialKey.RIGHT)),
+            )
+            return toSnapshot(movedOut)
+        }
         val out = evalRawLocked(
             Input.newBuilder()
                 .setType(Input.CommandType.SEND_COMMAND)
@@ -433,7 +544,7 @@ class MozcSessionManager internal constructor(
                         .setId(candidateId),
                 ),
         )
-        return toSnapshot(out)
+        return toSnapshot(out, isNwpRequest = true)
     }
 
     private fun sendUndoLocked(): MozcUiSnapshot {
@@ -462,7 +573,7 @@ class MozcSessionManager internal constructor(
                 )
                 .setContext(MozcContext.newBuilder().setPrecedingText(precedingText)),
         )
-        return toSnapshot(out)
+        return toSnapshot(out, isNwpRequest = true)
     }
 
     private fun evalRawLocked(inputBuilder: Input.Builder): Output {
@@ -475,12 +586,17 @@ class MozcSessionManager internal constructor(
         output: Output,
         committedOverride: String? = null,
         unconsumedFallbackAction: MozcUiSnapshot.FallbackAction? = null,
+        isNwpRequest: Boolean = false,
+        unconsumedLiteralText: String? = null,
     ): MozcUiSnapshot {
         val rawPreeditBuilder = StringBuilder()
         var spannablePreedit: SpannableStringBuilder? = null
+        var segmentCount = 0
+        var highlightedIndex = -1
         if (output.hasPreedit() && output.preedit.segmentCount > 0) {
+            segmentCount = output.preedit.segmentCount
             val sb = SpannableStringBuilder()
-            for (seg in output.preedit.segmentList) {
+            output.preedit.segmentList.forEachIndexed { idx, seg ->
                 val start = sb.length
                 val text = seg.value
                 sb.append(text)
@@ -488,6 +604,7 @@ class MozcSessionManager internal constructor(
                 val end = sb.length
                 when (seg.annotation) {
                     Preedit.Segment.Annotation.HIGHLIGHT -> {
+                        highlightedIndex = idx
                         sb.setSpan(BackgroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
@@ -499,6 +616,8 @@ class MozcSessionManager internal constructor(
             }
             spannablePreedit = sb
         }
+        lastSegmentCount = segmentCount
+        lastHighlightedSegmentIndex = highlightedIndex
 
         val rawPreedit = rawPreeditBuilder.toString()
         val pendingTail = extractPendingTailAscii(rawPreedit)
@@ -529,6 +648,11 @@ class MozcSessionManager internal constructor(
         } else {
             -1
         }
+        lastFocusedCandidateId = when {
+            focusedIdx in candidates.indices -> candidates[focusedIdx].id
+            candidates.isNotEmpty() -> candidates.first().id
+            else -> -1
+        }
 
         return MozcUiSnapshot(
             consumed = output.consumed,
@@ -541,7 +665,9 @@ class MozcSessionManager internal constructor(
             candidates = candidates,
             focusedCandidateIndex = focusedIdx,
             isZeroQuery = rawPreedit.isEmpty() && candidates.isNotEmpty(),
+            isNwpContext = rawPreedit.isEmpty() && (isNwpRequest || committed != null),
             unconsumedFallbackAction = unconsumedFallbackAction,
+            unconsumedLiteralText = unconsumedLiteralText,
         )
     }
 

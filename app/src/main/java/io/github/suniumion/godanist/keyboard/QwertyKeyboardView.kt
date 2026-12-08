@@ -89,10 +89,20 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var showKeyBorders: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateKeys()
+            }
+        }
+
     var longPressTimeoutMs: Long = 340L
     var onChar: (Char) -> Unit = {}
     var onCommand: (QwertyCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
+    var onKeyTouchFeedback: () -> Unit = {}
+    var onStepFeedback: () -> Unit = {}
 
     private enum class ShiftState { OFF, ONCE, CAPS }
 
@@ -165,7 +175,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 deleteRepeatStarted = true
                 dismissPopup()
                 onCommand(QwertyCommand.BACKSPACE)
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onStepFeedback()
                 mainHandler.postDelayed(this, 65L)
             }
         }
@@ -178,7 +188,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         if (!showNumberRow && !inSpaceDrag && !inDeleteSlide) {
             longPressDigitFired = true
             popupLabel.text = digit.toString()
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onStepFeedback()
         }
     }
 
@@ -393,6 +403,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
         hit.isKeyPressed = true
         hit.invalidate()
+        onKeyTouchFeedback()
 
         val cmd = (hit.spec.action as? KeyAction.CmdKey)?.command
         if (cmd == QwertyCommand.BACKSPACE) {
@@ -419,12 +430,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 val step = dp(14f)
                 while (x - lastSpaceDragX >= step) {
                     onCommand(QwertyCommand.CURSOR_RIGHT)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastSpaceDragX += step
                 }
                 while (lastSpaceDragX - x >= step) {
                     onCommand(QwertyCommand.CURSOR_LEFT)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastSpaceDragX -= step
                 }
             }
@@ -438,13 +449,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 inDeleteSlide = true
                 lastDeleteSlideX = x
                 onCommand(QwertyCommand.BACKSPACE)
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onStepFeedback()
             }
             if (inDeleteSlide) {
                 val step = dp(18f)
                 while (lastDeleteSlideX - x >= step) {
                     onCommand(QwertyCommand.BACKSPACE)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastDeleteSlideX -= step
                 }
             }
@@ -590,7 +601,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val padX = dp(2.4f)
             val padY = dp(3.5f)
             val radius = when {
-                spec.isEnter -> min(w - padX * 2f, h - padY * 2f) * 0.48f
+                spec.isEnter -> dp(10f)
                 spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
                 else -> dp(7f)
             }
@@ -614,12 +625,24 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 baseColor
             }
 
-            shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-            shadowPaint.color = palette.keyShadow
-            canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
+            if (showKeyBorders) {
+                shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
+                shadowPaint.color = palette.keyShadow
+                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
 
-            bgPaint.color = fill
-            canvas.drawRoundRect(rect, radius, radius, bgPaint)
+                bgPaint.color = fill
+                canvas.drawRoundRect(rect, radius, radius, bgPaint)
+            } else {
+                val flatFill = when {
+                    spec.isEnter || isShiftActive || isKeyPressed -> fill
+                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 110)
+                    else -> 0
+                }
+                if (flatFill != 0) {
+                    bgPaint.color = flatFill
+                    canvas.drawRoundRect(rect, radius, radius, bgPaint)
+                }
+            }
 
             val ink = when {
                 spec.isEnter -> palette.enterText
@@ -673,6 +696,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 else -> spec.label
             }
 
+            textPaint.typeface = Typeface.SANS_SERIF
             textPaint.color = ink
             textPaint.textSize = when {
                 spec.isSpace -> sp(13f)

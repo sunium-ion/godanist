@@ -2,6 +2,8 @@ package io.github.suniumion.godanist.godan
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -55,6 +57,14 @@ class GodanKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var showKeyBorders: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.showKeyBorders = value }
+            }
+        }
+
     var enterAction: EnterAction = EnterAction.NEWLINE
         set(value) {
             if (field != value) {
@@ -73,6 +83,7 @@ class GodanKeyboardView @JvmOverloads constructor(
     var onDeleteRepeat: (Boolean) -> Unit = {}
     var onInteraction: () -> Unit = {}
     var onSlotTouchFeedback: (GodanKeySpec) -> Unit = {}
+    var onStepFeedback: () -> Unit = {}
 
     private val keys: List<GodanKeySpec> = GodanDefaultLayout.keys
     private val keyViews: List<GodanKeyView> = keys.map { GodanKeyView(context, it) }
@@ -81,6 +92,9 @@ class GodanKeyboardView @JvmOverloads constructor(
 
     private val colWeights = floatArrayOf(0.90f, 1.05f, 1.05f, 1.05f, 0.95f)
     private val weightSum = colWeights.sum()
+    private val colDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = dp(1f).coerceAtLeast(1f)
+    }
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
@@ -119,7 +133,7 @@ class GodanKeyboardView @JvmOverloads constructor(
             val slot = current.spec.slotFor(activeDirection) ?: current.spec.center
             val cmd = (slot.action as? GodanSlotAction.Command)?.command ?: return
             onCommand(cmd)
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onStepFeedback()
             mainHandler.postDelayed(this, 80L)
         }
     }
@@ -160,6 +174,8 @@ class GodanKeyboardView @JvmOverloads constructor(
             kv.invalidate()
         }
         popup.updateStyle(palette.popupSurface, palette.text, palette.accent, keyboardTypeface)
+        colDividerPaint.color = palette.candidateDivider
+        invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -198,6 +214,21 @@ class GodanKeyboardView @JvmOverloads constructor(
             val top = (paddingTop + kv.spec.row * rowH).toInt()
             val bottom = (paddingTop + (kv.spec.row + kv.spec.rowSpan) * rowH).toInt()
             kv.layout(left, top, right, bottom)
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!showKeyBorders && width > 0 && height > 0) {
+            val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
+            val xLeft = paddingLeft + innerW * (colWeights[0] / weightSum)
+            val xRight = paddingLeft + innerW * ((colWeights[0] + colWeights[1] + colWeights[2] + colWeights[3]) / weightSum)
+            val topY = paddingTop + dp(12f)
+            val bottomY = height - paddingBottom - dp(12f)
+            if (bottomY > topY) {
+                canvas.drawLine(xLeft, topY, xLeft, bottomY, colDividerPaint)
+                canvas.drawLine(xRight, topY, xRight, bottomY, colDividerPaint)
+            }
         }
     }
 
@@ -309,12 +340,12 @@ class GodanKeyboardView @JvmOverloads constructor(
                 val step = dp(14f)
                 while (x - lastSpaceDragX >= step) {
                     onCommand(GodanCommand.CURSOR_RIGHT)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastSpaceDragX += step
                 }
                 while (lastSpaceDragX - x >= step) {
                     onCommand(GodanCommand.CURSOR_LEFT)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastSpaceDragX -= step
                 }
             }
@@ -332,13 +363,13 @@ class GodanKeyboardView @JvmOverloads constructor(
                 lastDeleteSlideX = x
                 popup.dismiss()
                 onCommand(GodanCommand.BACKSPACE)
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onStepFeedback()
             }
             if (inDeleteSlide) {
                 val step = dp(18f)
                 while (lastDeleteSlideX - x >= step) {
                     onCommand(GodanCommand.BACKSPACE)
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onStepFeedback()
                     lastDeleteSlideX -= step
                 }
             }

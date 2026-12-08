@@ -13,7 +13,10 @@
     <string name="settings_setup_select_button">キーボードを切り替え</string>
     <string name="settings_setup_ready">Godanist は有効で入力可能です</string>
 
-    <string name="settings_section_languages">言語とキーボード</string>
+    <string name="settings_section_languages">配列・キーボード</string>
+    <string name="settings_section_theme">テーマ</string>
+    <string name="settings_section_appearance">外観・表示</string>
+    <string name="settings_section_operation">操作・入力</string>
     <string name="settings_jp_keyboard_title">日本語キーボード</string>
     <string name="settings_jp_godan">Godan</string>
     <string name="settings_jp_romaji">日本語ローマ字 (QWERTY)</string>
@@ -32,10 +35,13 @@
     <string name="settings_sound_title">キー操作音</string>
     <string name="settings_vibration_title">キー操作バイブレーション</string>
     <string name="settings_popup_title">キーポップアップ表示</string>
+    <string name="settings_key_borders_title">キーの枠を表示（オフでフラット表示）</string>
     <string name="settings_flick_guide_title">Godan フリックガイド表示</string>
     <string name="settings_number_row_title">QWERTY 数字行を表示</string>
     <string name="settings_half_space_title">日本語入力時も半角スペースを使う</string>
+    <string name="settings_two_row_candidates_title">変換候補を2行で表示</string>
     <string name="settings_height_title">キーボードの高さ</string>
+    <string name="settings_flick_sensitivity_title">フリック感度</string>
 
     <string name="settings_section_dictionary">単語リスト・学習</string>
     <string name="settings_user_dict_enable_title">ユーザー辞書を使用</string>
