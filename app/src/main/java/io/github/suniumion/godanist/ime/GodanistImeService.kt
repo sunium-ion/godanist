@@ -30,7 +30,9 @@ import android.widget.LinearLayout
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.common.ImageViewStyle
 import androidx.autofill.inline.common.TextViewStyle
+import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -40,6 +42,9 @@ import io.github.suniumion.godanist.godan.GodanCommand
 import io.github.suniumion.godanist.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.keyboard.ClipboardKeyboardView
+import io.github.suniumion.godanist.keyboard.NumberCommand
+import io.github.suniumion.godanist.keyboard.NumberKeyboardView
+import io.github.suniumion.godanist.keyboard.NumberPadMode
 import io.github.suniumion.godanist.keyboard.QwertyCommand
 import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyMode
@@ -57,6 +62,7 @@ import io.github.suniumion.godanist.settings.SettingsActivity
 import io.github.suniumion.godanist.settings.ThemeMode
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import io.github.suniumion.godanist.ui.CandidateBarView
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
@@ -71,6 +77,7 @@ class GodanistImeService : InputMethodService(),
         QWERTY_ROMAJI,
         SYMBOLS,
         CLIPBOARD,
+        NUMBER,
     }
 
     private lateinit var prefs: PreferencesRepository
@@ -86,6 +93,7 @@ class GodanistImeService : InputMethodService(),
     private lateinit var qwertyView: QwertyKeyboardView
     private lateinit var symbolView: SymbolKeyboardView
     private lateinit var clipboardView: ClipboardKeyboardView
+    private lateinit var numberView: NumberKeyboardView
 
     private var activeLayer: ActiveLayer = ActiveLayer.GODAN
     private var layerBeforeSymbols: ActiveLayer = ActiveLayer.GODAN
@@ -99,6 +107,7 @@ class GodanistImeService : InputMethodService(),
     private var deleteRepeatRunnable: Runnable? = null
     private var lastHapticMs: Long = 0L
     private var inlineResponseGeneration: Int = 0
+    private var pendingInlineViews: List<View> = emptyList()
 
     override fun onCreate() {
         super.onCreate()
@@ -241,10 +250,18 @@ class GodanistImeService : InputMethodService(),
             onStepFeedback = { performStepFeedback() }
         }
 
+        numberView = NumberKeyboardView(this).apply {
+            onLiteral = { text -> commitLiteralText(text) }
+            onCommand = { cmd -> handleNumberCommand(cmd) }
+            onKeyTouchFeedback = { performKeyFeedback() }
+            onStepFeedback = { performStepFeedback() }
+        }
+
         keyboardContainer.addView(godanView, matchParentParams())
         keyboardContainer.addView(qwertyView, matchParentParams())
         keyboardContainer.addView(symbolView, matchParentParams())
         keyboardContainer.addView(clipboardView, matchParentParams())
+        keyboardContainer.addView(numberView, matchParentParams())
 
         imeShell.addView(
             candidateBar,
@@ -271,6 +288,17 @@ class GodanistImeService : InputMethodService(),
         return rootContainer
     }
 
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (!restarting) {
+            inlineResponseGeneration++
+            pendingInlineViews = emptyList()
+            if (::candidateBar.isInitialized) {
+                candidateBar.clearInlineSuggestions()
+            }
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         mozc.onSnapshot = ::applyMozcSnapshot
@@ -282,9 +310,10 @@ class GodanistImeService : InputMethodService(),
         mozc.resetContext()
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(emptyList())
-            candidateBar.clearInlineSuggestions()
+            if (pendingInlineViews.isNotEmpty()) {
+                candidateBar.setInlineSuggestions(pendingInlineViews)
+            }
         }
-        inlineResponseGeneration++
 
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         val subtypeLocale = imm?.currentInputMethodSubtype?.locale.orEmpty()
@@ -294,8 +323,19 @@ class GodanistImeService : InputMethodService(),
         if (::qwertyView.isInitialized) qwertyView.enterAction = enterAction
         if (::symbolView.isInitialized) symbolView.enterAction = enterAction
         if (::clipboardView.isInitialized) clipboardView.enterAction = enterAction
+        if (::numberView.isInitialized) numberView.enterAction = enterAction
         clipboardStore.syncFromSystemClipboard()
-        syncLayerWithLanguageMode()
+        val numberMode = NumberPadMode.fromInputType(info?.inputType ?: 0)
+        if (numberMode != null) {
+            if (::numberView.isInitialized) numberView.mode = numberMode
+            activeLayer = ActiveLayer.NUMBER
+            mozc.setInputMode(SpecialRomanjiTable.DEFAULT_TABLE, CompositionMode.HALF_ASCII)
+            if (::godanView.isInitialized) {
+                updateActiveLayerViews()
+            }
+        } else {
+            syncLayerWithLanguageMode()
+        }
         applyAllPreferences()
     }
 
@@ -318,9 +358,14 @@ class GodanistImeService : InputMethodService(),
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(emptyList())
-            candidateBar.clearInlineSuggestions()
+            if (finishingInput) {
+                candidateBar.clearInlineSuggestions()
+            }
         }
-        inlineResponseGeneration++
+        if (finishingInput) {
+            pendingInlineViews = emptyList()
+            inlineResponseGeneration++
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -329,41 +374,58 @@ class GodanistImeService : InputMethodService(),
         val chipBg = Icon.createWithResource(this, R.drawable.bg_inline_suggestion_chip).apply {
             setTint(palette.key)
         }
+        val iconSize = dp(20)
         val style = InlineSuggestionUi.newStyleBuilder()
             .setSingleIconChipStyle(
-                androidx.autofill.inline.common.ViewStyle.Builder()
+                ViewStyle.Builder()
                     .setBackground(chipBg)
-                    .setPadding(dp(8), 0, dp(8), 0)
+                    .setPadding(dp(8), dp(2), dp(8), dp(2))
                     .build(),
             )
             .setChipStyle(
-                androidx.autofill.inline.common.ViewStyle.Builder()
+                ViewStyle.Builder()
                     .setBackground(chipBg)
-                    .setPadding(dp(12), dp(4), dp(12), dp(4))
+                    .setPadding(dp(10), dp(2), dp(10), dp(2))
+                    .build(),
+            )
+            .setStartIconStyle(
+                ImageViewStyle.Builder()
+                    .setLayoutMargin(0, 0, dp(6), 0)
+                    .setMaxWidth(iconSize)
+                    .setMaxHeight(iconSize)
+                    .build(),
+            )
+            .setEndIconStyle(
+                ImageViewStyle.Builder()
+                    .setLayoutMargin(dp(6), 0, 0, 0)
+                    .setMaxWidth(iconSize)
+                    .setMaxHeight(iconSize)
                     .build(),
             )
             .setTitleStyle(
                 TextViewStyle.Builder()
                     .setTextColor(palette.text)
-                    .setTextSize(14f)
+                    .setTextSize(13.5f)
                     .build(),
             )
             .setSubtitleStyle(
                 TextViewStyle.Builder()
                     .setTextColor(palette.subText)
-                    .setTextSize(12f)
+                    .setTextSize(11.5f)
                     .build(),
             )
             .build()
         val stylesBundle = UiVersions.newStylesBuilder()
             .addStyle(style)
             .build()
+        val maxChipWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(240))
         val spec = InlinePresentationSpec.Builder(
-            Size(dp(44), dp(36)),
-            Size(dp(240), dp(40)),
+            Size(dp(40), dp(32)),
+            Size(maxChipWidth, dp(42)),
         ).setStyle(stylesBundle).build()
         return InlineSuggestionsRequest.Builder(listOf(spec))
-            .setMaxSuggestionCount(6)
+            .setMaxSuggestionCount(InlineSuggestionsRequest.SUGGESTION_COUNT_UNLIMITED)
+            .setSupportedLocales(resources.configuration.locales)
             .build()
     }
 
@@ -372,6 +434,7 @@ class GodanistImeService : InputMethodService(),
         val suggestions = response.inlineSuggestions
         val gen = ++inlineResponseGeneration
         if (suggestions.isEmpty()) {
+            pendingInlineViews = emptyList()
             if (::candidateBar.isInitialized) {
                 candidateBar.clearInlineSuggestions()
             }
@@ -379,22 +442,40 @@ class GodanistImeService : InputMethodService(),
         }
         val inflated = arrayOfNulls<View>(suggestions.size)
         var remaining = suggestions.size
-        val size = Size(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
+        val size = Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        android.util.Log.d("GodanistAutofill", "onInlineSuggestionsResponse count=${suggestions.size}")
         suggestions.forEachIndexed { index, suggestion ->
             try {
                 suggestion.inflate(this, size, mainExecutor) { contentView ->
                     if (gen != inlineResponseGeneration) return@inflate
+                    if (contentView != null) {
+                        contentView.setZOrderedOnTop(true)
+                        android.util.Log.d(
+                            "GodanistAutofill",
+                            "inflated[$index]: ${contentView.layoutParams?.width}x${contentView.layoutParams?.height}",
+                        )
+                    } else {
+                        android.util.Log.d("GodanistAutofill", "inflated[$index]: null")
+                    }
                     inflated[index] = contentView
                     remaining--
-                    if (remaining == 0 && ::candidateBar.isInitialized) {
-                        candidateBar.setInlineSuggestions(inflated.filterNotNull())
+                    if (remaining == 0) {
+                        val ready = inflated.filterNotNull()
+                        pendingInlineViews = ready
+                        if (::candidateBar.isInitialized) {
+                            candidateBar.setInlineSuggestions(ready)
+                        }
                     }
                 }
             } catch (_: Throwable) {
                 if (gen == inlineResponseGeneration) {
                     remaining--
-                    if (remaining == 0 && ::candidateBar.isInitialized) {
-                        candidateBar.setInlineSuggestions(inflated.filterNotNull())
+                    if (remaining == 0) {
+                        val ready = inflated.filterNotNull()
+                        pendingInlineViews = ready
+                        if (::candidateBar.isInitialized) {
+                            candidateBar.setInlineSuggestions(ready)
+                        }
                     }
                 }
             }
@@ -558,6 +639,15 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             QwertyCommand.SHIFT -> Unit
+        }
+    }
+
+    private fun handleNumberCommand(cmd: NumberCommand) {
+        when (cmd) {
+            NumberCommand.BACKSPACE -> performEditorBackspace()
+            NumberCommand.SPACE -> commitLiteralText(" ")
+            NumberCommand.ENTER -> performEditorEnter()
+            NumberCommand.SWITCH_TO_TEXT -> syncLayerWithLanguageMode()
         }
     }
 
@@ -808,6 +898,7 @@ class GodanistImeService : InputMethodService(),
         qwertyView.isVisible = activeLayer == ActiveLayer.QWERTY_EN || activeLayer == ActiveLayer.QWERTY_ROMAJI
         symbolView.isVisible = activeLayer == ActiveLayer.SYMBOLS
         clipboardView.isVisible = activeLayer == ActiveLayer.CLIPBOARD
+        numberView.isVisible = activeLayer == ActiveLayer.NUMBER
 
         if (activeLayer == ActiveLayer.QWERTY_EN) {
             qwertyView.mode = QwertyMode.ENGLISH
@@ -826,13 +917,16 @@ class GodanistImeService : InputMethodService(),
     private fun applyAllPreferences() {
         if (!::rootContainer.isInitialized) return
         val palette = resolveCurrentPalette()
+        val font = KeyboardFontResolver.resolve(this, prefs.keyboardFont)
         rootContainer.setBackgroundColor(palette.background)
         imeShell.setBackgroundColor(palette.background)
         candidateBar.setPalette(palette)
+        candidateBar.setKeyboardFont(font)
         candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
         candidateBar.setTwoRowMode(prefs.twoRowCandidates)
 
         godanView.setPalette(palette)
+        godanView.setKeyboardFont(font)
         godanView.layoutStyle = prefs.godanLayoutStyle
         godanView.showPopup = prefs.showPopup
         godanView.showDirectionalHints = prefs.showFlickGuide
@@ -840,15 +934,22 @@ class GodanistImeService : InputMethodService(),
         godanView.flickSensitivityValue = prefs.flickSensitivity
 
         qwertyView.setPalette(palette)
+        qwertyView.setKeyboardFont(font)
         qwertyView.showPopup = prefs.showPopup
         qwertyView.showNumberRow = prefs.showQwertyNumberRow
         qwertyView.showKeyBorders = prefs.showKeyBorders
 
         symbolView.setPalette(palette)
+        symbolView.setKeyboardFont(font)
         symbolView.showKeyBorders = prefs.showKeyBorders
 
         clipboardView.setPalette(palette)
+        clipboardView.setKeyboardFont(font)
         clipboardView.showKeyBorders = prefs.showKeyBorders
+
+        numberView.setPalette(palette)
+        numberView.setKeyboardFont(font)
+        numberView.showKeyBorders = prefs.showKeyBorders
 
         val oneHanded = prefs.oneHandedMode
         val shellLp = imeShell.layoutParams as FrameLayout.LayoutParams
@@ -875,18 +976,19 @@ class GodanistImeService : InputMethodService(),
         val kbdHeight = keyboardHeightPx()
         val barLp = candidateBar.layoutParams as LinearLayout.LayoutParams
         val kbdLp = keyboardContainer.layoutParams as LinearLayout.LayoutParams
+        val useTwoRows = ::candidateBar.isInitialized && prefs.twoRowCandidates && candidateBar.hasCandidates
+        val barBaseHeight = if (useTwoRows) dp(80) else dp(46)
         if (activeLayer == ActiveLayer.SYMBOLS || activeLayer == ActiveLayer.CLIPBOARD) {
             candidateBar.isVisible = false
             keyboardContainer.isVisible = true
             kbdLp.height = dp(46) + kbdHeight
         } else if (expanded) {
             candidateBar.isVisible = true
-            barLp.height = dp(46) + kbdHeight
+            barLp.height = barBaseHeight + kbdHeight
             keyboardContainer.isVisible = false
         } else {
             candidateBar.isVisible = true
-            val useTwoRows = ::candidateBar.isInitialized && prefs.twoRowCandidates && candidateBar.hasCandidates
-            barLp.height = if (useTwoRows) dp(80) else dp(46)
+            barLp.height = barBaseHeight
             kbdLp.height = kbdHeight
             keyboardContainer.isVisible = true
         }

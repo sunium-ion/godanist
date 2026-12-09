@@ -2,9 +2,4 @@
     android:shape="rectangle">
     <solid android:color="#FFFFFFFF" />
     <corners android:radius="18dp" />
-    <padding
-        android:bottom="4dp"
-        android:left="12dp"
-        android:right="12dp"
-        android:top="4dp" />
 </shape>

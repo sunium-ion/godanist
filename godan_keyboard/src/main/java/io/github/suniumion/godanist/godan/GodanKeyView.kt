@@ -335,12 +335,12 @@ internal class GodanKeyView(
         }
 
         val cx = rect.centerX()
-        val hintOffsetX = min(rect.width() * 0.25f, dp(18f))
+        val hintOffsetX = min(rect.width() * 0.22f, dp(15.5f))
         val leftX = cx - hintOffsetX
         val rightX = cx + hintOffsetX
         val midY = rect.centerY() + verticalCenterOffset
-        val upY = rect.top + dp(3f) - fm.ascent
-        val downY = rect.bottom - dp(3f) - fm.descent
+        val upY = rect.top + dp(1.2f) - fm.ascent
+        val downY = rect.bottom - dp(1.2f) - fm.descent
 
         drawHint(spec.left, GodanDirection.LEFT, leftX, midY)
         drawHint(spec.right, GodanDirection.RIGHT, rightX, midY)

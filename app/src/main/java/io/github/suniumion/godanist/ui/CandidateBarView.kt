@@ -68,6 +68,7 @@ class CandidateBarView @JvmOverloads constructor(
     private var items: List<MozcCandidateItem> = emptyList()
     private var packedRows: List<List<PackedCell>> = emptyList()
     private var focusedIndex: Int = -1
+    private var customTypeface: Typeface? = null
 
     private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -148,6 +149,7 @@ class CandidateBarView @JvmOverloads constructor(
         }
         inlineScrollView = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            isFillViewport = true
             overScrollMode = OVER_SCROLL_NEVER
             isVisible = false
             addView(
@@ -176,6 +178,17 @@ class CandidateBarView @JvmOverloads constructor(
         applyPalette()
     }
 
+    fun setKeyboardFont(typeface: Typeface?) {
+        customTypeface = typeface
+        measurePaint.typeface = Typeface.create(typeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
+        if (activeLayoutMode != LayoutMode.SINGLE_ROW) {
+            rebuildRows()
+            rowGroupedAdapter.notifyDataSetChanged()
+        } else {
+            singleRowAdapter.notifyDataSetChanged()
+        }
+    }
+
     fun setOneHandedActive(active: Boolean) {
         oneHandedBtn.setImageResource(
             if (active) R.drawable.ic_one_handed_active_24 else R.drawable.ic_one_handed_24,
@@ -197,15 +210,23 @@ class CandidateBarView @JvmOverloads constructor(
     val hasCandidates: Boolean
         get() = items.isNotEmpty()
 
+    private var currentInlineViews: List<View> = emptyList()
+
     fun setInlineSuggestions(views: List<View>) {
+        if (views.size == currentInlineViews.size && views.indices.all { views[it] === currentInlineViews[it] }) {
+            updateQuickMenuVisibility()
+            return
+        }
+        currentInlineViews = views
         inlineRow.removeAllViews()
         for (view in views) {
+            val existingLp = view.layoutParams
+            val w = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            val h = existingLp?.height?.takeIf { it > 0 } ?: dp(38)
+            (view.parent as? ViewGroup)?.removeView(view)
             inlineRow.addView(
                 view,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
+                LinearLayout.LayoutParams(w, h).apply {
                     marginStart = dp(4)
                     marginEnd = dp(4)
                 },
@@ -216,7 +237,7 @@ class CandidateBarView @JvmOverloads constructor(
     }
 
     fun clearInlineSuggestions() {
-        if (inlineRow.childCount > 0) {
+        if (inlineRow.childCount > 0 || currentInlineViews.isNotEmpty()) {
             setInlineSuggestions(emptyList())
         }
     }
@@ -418,7 +439,8 @@ class CandidateBarView @JvmOverloads constructor(
                 item.value
             }
             holder.textView.setTextColor(palette.text)
-            holder.textView.typeface = if (isFocused) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
+            val baseTf = customTypeface ?: Typeface.SANS_SERIF
+            holder.textView.typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
             holder.textView.background = if (isFocused) {
                 GradientDrawable().apply {
                     cornerRadius = dp(18).toFloat()
@@ -494,7 +516,8 @@ class CandidateBarView @JvmOverloads constructor(
                 val tv = TextView(rowLayout.context).apply {
                     text = cellSpec.item.value
                     setTextColor(palette.text)
-                    typeface = if (isFocused) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
+                    val baseTf = customTypeface ?: Typeface.SANS_SERIF
+                    typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
                     gravity = Gravity.CENTER
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
