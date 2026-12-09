@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -138,12 +139,17 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var activePointerId: Int? = null
     private var activeKeyView: QwertyKeyView? = null
     private var downX: Float = 0f
+    private var downY: Float = 0f
     private var inSpaceDrag: Boolean = false
     private var lastSpaceDragX: Float = 0f
     private var inDeleteSlide: Boolean = false
     private var lastDeleteSlideX: Float = 0f
     private var deleteRepeatStarted: Boolean = false
-    private var longPressDigitFired: Boolean = false
+    private var upFlickDigitFired: Boolean = false
+    private var inAccentPicker: Boolean = false
+    private var accentVariants: List<Char> = emptyList()
+    private var accentSelectedIndex: Int = 0
+    private var accentPopupLeftInView: Float = 0f
 
     private val popupLabel = TextView(context).apply {
         gravity = Gravity.CENTER
@@ -167,6 +173,34 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
     private val anchorLocation = IntArray(2)
     private val rootLocation = IntArray(2)
+    private var customTypeface: Typeface? = null
+
+    private val accentContainer = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val accentPopupBg = GradientDrawable().apply {
+        cornerRadius = dp(14f)
+    }
+    private val accentPopupWindow = PopupWindow(
+        accentContainer,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        dp(46f).toInt(),
+        false,
+    ).apply {
+        isTouchable = false
+        isOutsideTouchable = false
+        elevation = dp(8f)
+        accentContainer.background = accentPopupBg
+    }
+    private val accentCellViews = mutableListOf<TextView>()
+
+    fun setKeyboardFont(typeface: Typeface?) {
+        customTypeface = typeface
+        popupLabel.typeface = Typeface.create(typeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
+        refreshAccentCellStyles()
+        rowKeyViews.flatten().forEach { it.invalidate() }
+    }
 
     private val deleteRepeatRunnable = object : Runnable {
         override fun run() {
@@ -181,15 +215,14 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private val longPressDigitRunnable = Runnable {
+    private val longPressAccentRunnable = Runnable {
         val kv = activeKeyView ?: return@Runnable
         val charKey = kv.spec.action as? KeyAction.CharKey ?: return@Runnable
-        val digit = charKey.altDigit ?: return@Runnable
-        if (!showNumberRow && !inSpaceDrag && !inDeleteSlide) {
-            longPressDigitFired = true
-            popupLabel.text = digit.toString()
-            onStepFeedback()
-        }
+        if (mode != QwertyMode.ENGLISH || upFlickDigitFired || inSpaceDrag || inDeleteSlide) return@Runnable
+        val variants = QwertyAccentCatalog.variantsFor(charKey.lower, shiftState != ShiftState.OFF)
+        if (variants.isEmpty()) return@Runnable
+        showAccentPopup(kv, variants)
+        onStepFeedback()
     }
 
     init {
@@ -208,6 +241,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
         popupBg.setColor(palette.popupSurface)
         popupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 64))
         popupLabel.setTextColor(palette.text)
+        accentPopupBg.setColor(palette.popupSurface)
+        accentPopupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 64))
+        refreshAccentCellStyles()
         rowKeyViews.flatten().forEach { it.invalidate() }
     }
 
@@ -366,7 +402,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 val pid = activePointerId ?: return true
                 val idx = event.findPointerIndex(pid)
                 if (idx >= 0) {
-                    handleMove(event.getX(idx))
+                    handleMove(event.getX(idx), event.getY(idx))
                 }
                 return true
             }
@@ -394,12 +430,16 @@ class QwertyKeyboardView @JvmOverloads constructor(
         activePointerId = pointerId
         activeKeyView = hit
         downX = x
+        downY = y
         inSpaceDrag = false
         lastSpaceDragX = x
         inDeleteSlide = false
         lastDeleteSlideX = x
         deleteRepeatStarted = false
-        longPressDigitFired = false
+        upFlickDigitFired = false
+        inAccentPicker = false
+        accentVariants = emptyList()
+        accentSelectedIndex = 0
 
         hit.isKeyPressed = true
         hit.invalidate()
@@ -410,16 +450,31 @@ class QwertyKeyboardView @JvmOverloads constructor(
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
         } else if (hit.spec.action is KeyAction.CharKey) {
             showKeyPopup(hit)
-            if (!showNumberRow && hit.spec.action.altDigit != null) {
-                mainHandler.postDelayed(longPressDigitRunnable, longPressTimeoutMs)
+            if (mode == QwertyMode.ENGLISH &&
+                QwertyAccentCatalog.variantsFor(hit.spec.action.lower, shiftState != ShiftState.OFF).isNotEmpty()
+            ) {
+                mainHandler.postDelayed(longPressAccentRunnable, longPressTimeoutMs)
             }
         }
     }
 
-    private fun handleMove(x: Float) {
+    private fun handleMove(x: Float, y: Float) {
         val kv = activeKeyView ?: return
+        if (inAccentPicker && accentVariants.isNotEmpty()) {
+            val pad = dp(4f)
+            val cellW = dp(38f)
+            val newIdx = ((x - accentPopupLeftInView - pad) / cellW).toInt().coerceIn(0, accentVariants.lastIndex)
+            if (newIdx != accentSelectedIndex) {
+                accentSelectedIndex = newIdx
+                refreshAccentCellStyles()
+                onStepFeedback()
+            }
+            return
+        }
+
         val cmd = (kv.spec.action as? KeyAction.CmdKey)?.command
         val dx = x - downX
+        val dy = y - downY
 
         if (cmd == QwertyCommand.SPACE) {
             if (!inSpaceDrag && abs(dx) >= dp(14f)) {
@@ -459,6 +514,30 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     lastDeleteSlideX -= step
                 }
             }
+            return
+        }
+
+        val charKey = kv.spec.action as? KeyAction.CharKey ?: return
+        if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
+            mainHandler.removeCallbacks(longPressAccentRunnable)
+        }
+        val altDigit = charKey.altDigit
+        if (!showNumberRow && altDigit != null) {
+            if (dy <= -dp(18f) && abs(dy) >= abs(dx) * 0.8f) {
+                if (!upFlickDigitFired) {
+                    upFlickDigitFired = true
+                    mainHandler.removeCallbacks(longPressAccentRunnable)
+                    popupLabel.text = altDigit.toString()
+                    onStepFeedback()
+                }
+            } else if (upFlickDigitFired && dy > -dp(10f)) {
+                upFlickDigitFired = false
+                popupLabel.text = if (shiftState != ShiftState.OFF) {
+                    charKey.upper.toString()
+                } else {
+                    kv.spec.label
+                }
+            }
         }
     }
 
@@ -476,12 +555,14 @@ class QwertyKeyboardView @JvmOverloads constructor(
             clearActiveState()
             return
         }
-        val wasDigitLongPress = longPressDigitFired
+        val pickedAccent = if (inAccentPicker) accentVariants.getOrNull(accentSelectedIndex) else null
+        val wasUpFlickDigit = upFlickDigitFired
         clearActiveState()
         when (val action = kv.spec.action) {
             is KeyAction.CharKey -> {
                 val ch = when {
-                    wasDigitLongPress && action.altDigit != null -> action.altDigit
+                    pickedAccent != null -> pickedAccent
+                    wasUpFlickDigit && action.altDigit != null -> action.altDigit
                     shiftState != ShiftState.OFF -> action.upper
                     else -> action.lower
                 }
@@ -514,7 +595,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private fun clearActiveState() {
         mainHandler.removeCallbacks(deleteRepeatRunnable)
-        mainHandler.removeCallbacks(longPressDigitRunnable)
+        mainHandler.removeCallbacks(longPressAccentRunnable)
         activeKeyView?.let {
             it.isKeyPressed = false
             it.invalidate()
@@ -524,7 +605,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
         inSpaceDrag = false
         inDeleteSlide = false
         deleteRepeatStarted = false
-        longPressDigitFired = false
+        upFlickDigitFired = false
+        inAccentPicker = false
+        accentVariants = emptyList()
+        accentSelectedIndex = 0
         dismissPopup()
     }
 
@@ -555,9 +639,76 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun showAccentPopup(kv: QwertyKeyView, variants: List<Char>) {
+        if (!kv.isAttachedToWindow || !isAttachedToWindow) return
+        if (popupWindow.isShowing) {
+            runCatching { popupWindow.dismiss() }
+        }
+        inAccentPicker = true
+        accentVariants = variants
+        accentSelectedIndex = 0
+
+        val pad = dp(4f).toInt()
+        val cellW = dp(38f).toInt()
+        val cellH = dp(38f).toInt()
+        accentContainer.setPadding(pad, pad, pad, pad)
+        accentContainer.removeAllViews()
+        accentCellViews.clear()
+        for (ch in variants) {
+            val tv = TextView(context).apply {
+                text = ch.toString()
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                includeFontPadding = false
+            }
+            accentCellViews += tv
+            accentContainer.addView(tv, LinearLayout.LayoutParams(cellW, cellH))
+        }
+        refreshAccentCellStyles()
+
+        val totalW = pad * 2 + cellW * variants.size
+        val totalH = dp(46f).toInt()
+        kv.getLocationInWindow(anchorLocation)
+        getLocationInWindow(rootLocation)
+        val minX = rootLocation[0] + dp(4f).toInt()
+        val maxX = rootLocation[0] + width - totalW - dp(4f).toInt()
+        val x = (anchorLocation[0] + (kv.width - totalW) / 2).coerceIn(minX, maxOf(minX, maxX))
+        val y = anchorLocation[1] - totalH - dp(6f).toInt()
+        accentPopupLeftInView = (x - rootLocation[0]).toFloat()
+
+        if (accentPopupWindow.isShowing) {
+            accentPopupWindow.update(x, y, totalW, totalH)
+        } else {
+            accentPopupWindow.width = totalW
+            accentPopupWindow.height = totalH
+            runCatching { accentPopupWindow.showAtLocation(this, Gravity.NO_GRAVITY, x, y) }
+        }
+    }
+
+    private fun refreshAccentCellStyles() {
+        val baseTf = customTypeface ?: Typeface.SANS_SERIF
+        val boldTf = Typeface.create(baseTf, Typeface.BOLD)
+        accentCellViews.forEachIndexed { index, tv ->
+            val selected = index == accentSelectedIndex
+            tv.setTextColor(palette.text)
+            tv.typeface = if (selected) boldTf else baseTf
+            tv.background = if (selected) {
+                GradientDrawable().apply {
+                    cornerRadius = dp(10f)
+                    setColor(palette.candidateHighlight)
+                }
+            } else {
+                null
+            }
+        }
+    }
+
     private fun dismissPopup() {
         if (popupWindow.isShowing) {
             runCatching { popupWindow.dismiss() }
+        }
+        if (accentPopupWindow.isShowing) {
+            runCatching { accentPopupWindow.dismiss() }
         }
     }
 
@@ -696,7 +847,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 else -> spec.label
             }
 
-            textPaint.typeface = Typeface.SANS_SERIF
+            textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
             textPaint.color = ink
             textPaint.textSize = when {
                 spec.isSpace -> sp(13f)
@@ -708,6 +859,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             canvas.drawText(displayText, cx, baseline, textPaint)
 
             if (!showNumberRow && spec.action is KeyAction.CharKey && spec.action.altDigit != null) {
+                subHintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
                 subHintPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
                 subHintPaint.textSize = sp(9.5f)
                 val sfm = subHintPaint.fontMetrics
