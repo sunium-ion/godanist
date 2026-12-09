@@ -1,0 +1,458 @@
+package io.github.suniumion.godanist.keyboard
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import io.github.suniumion.godanist.theme.EnterAction
+import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardKeyIcons
+
+class ClipboardKeyboardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : LinearLayout(context, attrs) {
+
+    var enterAction: EnterAction = EnterAction.NEWLINE
+        set(value) {
+            field = value
+            enterButton.invalidate()
+        }
+
+    var showKeyBorders: Boolean = true
+        set(value) {
+            field = value
+            applyTheme()
+            adapter.notifyDataSetChanged()
+        }
+
+    var onPasteText: (String) -> Unit = {}
+    var onBack: () -> Unit = {}
+    var onBackspace: () -> Unit = {}
+    var onEnter: () -> Unit = {}
+    var onInteraction: () -> Unit = {}
+    var onKeyTouchFeedback: () -> Unit = {}
+    var onStepFeedback: () -> Unit = {}
+
+    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
+    private var store: ClipboardHistoryStore? = null
+    private var entries: List<ClipboardEntry> = emptyList()
+
+    private val headerBar: LinearLayout
+    private val titleView: TextView
+    private val clearButton: TextView
+    private val headerDivider: View
+    private val contentFrame: FrameLayout
+    private val recyclerView: RecyclerView
+    private val emptyView: TextView
+    private val bottomDivider: View
+    private val bottomBar: LinearLayout
+    private val backButton: TextView
+    private val backspaceButton: IconActionView
+    private val enterButton: IconActionView
+
+    private val adapter = ClipboardAdapter()
+
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            if (!isBackspacePressed) return
+            onInteraction()
+            onStepFeedback()
+            onBackspace()
+            postDelayed(this, REPEAT_INTERVAL_MS)
+        }
+    }
+    private var isBackspacePressed = false
+
+    init {
+        orientation = VERTICAL
+        setPadding(0, dp(2), 0, dp(4))
+
+        headerBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(2), dp(8), dp(2))
+        }
+        titleView = TextView(context).apply {
+            text = "クリップボード"
+            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerBar.addView(titleView, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+
+        clearButton = TextView(context).apply {
+            text = "履歴クリア"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                store?.clearUnpinned()
+                refresh()
+            }
+        }
+        headerBar.addView(clearButton, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        addView(headerBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(HEADER_HEIGHT_DP)))
+
+        headerDivider = View(context)
+        addView(headerDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+
+        contentFrame = FrameLayout(context)
+        recyclerView = RecyclerView(context).apply {
+            layoutManager = GridLayoutManager(context, GRID_SPAN_COUNT)
+            adapter = this@ClipboardKeyboardView.adapter
+            clipToPadding = false
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        contentFrame.addView(
+            recyclerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        emptyView = TextView(context).apply {
+            text = "コピーしたテキストがここに表示されます"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            visibility = View.GONE
+        }
+        contentFrame.addView(
+            emptyView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        addView(contentFrame, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        bottomDivider = View(context)
+        addView(bottomDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+
+        bottomBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), 0)
+        }
+        backButton = TextView(context).apply {
+            text = "戻る"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onBack()
+            }
+        }
+        bottomBar.addView(
+            backButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.4f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+
+        bottomBar.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, 2.2f))
+
+        backspaceButton = IconActionView(context, isEnter = false).apply {
+            contentDescription = "Backspace"
+            setupBackspaceTouchListener(this)
+        }
+        bottomBar.addView(
+            backspaceButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+
+        enterButton = IconActionView(context, isEnter = true).apply {
+            contentDescription = "Enter"
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onEnter()
+            }
+        }
+        bottomBar.addView(
+            enterButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.3f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(BOTTOM_BAR_HEIGHT_DP)))
+
+        applyTheme()
+        refresh()
+    }
+
+    fun setStore(historyStore: ClipboardHistoryStore) {
+        this.store = historyStore
+        refresh()
+    }
+
+    fun refresh() {
+        entries = store?.getEntries().orEmpty()
+        val hasUnpinned = entries.any { !it.pinned }
+        clearButton.isEnabled = hasUnpinned
+        clearButton.alpha = if (hasUnpinned) 1f else 0.4f
+        emptyView.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        recyclerView.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        adapter.notifyDataSetChanged()
+    }
+
+    fun setPalette(palette: GboardDefaultPalette.Palette) {
+        this.palette = palette
+        applyTheme()
+        adapter.notifyDataSetChanged()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelBackspaceRepeat()
+        super.onDetachedFromWindow()
+    }
+
+    private fun applyTheme() {
+        setBackgroundColor(palette.background)
+        headerDivider.setBackgroundColor(palette.candidateDivider)
+        bottomDivider.setBackgroundColor(palette.candidateDivider)
+        titleView.setTextColor(palette.text)
+        clearButton.setTextColor(palette.subText)
+        clearButton.background = keyBackground(
+            normalColor = 0x00000000,
+            pressedColor = palette.specialKeyPressed,
+        )
+        emptyView.setTextColor(palette.subText)
+
+        backButton.setTextColor(palette.text)
+        backButton.background = keyBackground(
+            normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+            pressedColor = palette.specialKeyPressed,
+        )
+
+        backspaceButton.background = keyBackground(
+            normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+            pressedColor = palette.specialKeyPressed,
+        )
+        backspaceButton.invalidate()
+
+        enterButton.background = keyBackground(
+            normalColor = palette.enterKey,
+            pressedColor = palette.enterKeyPressed,
+        )
+        enterButton.invalidate()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupBackspaceTouchListener(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    isBackspacePressed = true
+                    onInteraction()
+                    onKeyTouchFeedback()
+                    onBackspace()
+                    removeCallbacks(repeatRunnable)
+                    postDelayed(repeatRunnable, REPEAT_INITIAL_DELAY_MS)
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    cancelBackspaceRepeat()
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun cancelBackspaceRepeat() {
+        isBackspacePressed = false
+        removeCallbacks(repeatRunnable)
+    }
+
+    private fun keyBackground(
+        normalColor: Int,
+        pressedColor: Int,
+        strokeColor: Int = 0,
+        strokeWidth: Int = 0,
+    ): StateListDrawable {
+        val radius = dp(8).toFloat()
+        val normal = roundedDrawable(normalColor, radius, strokeColor, strokeWidth)
+        val pressed = roundedDrawable(pressedColor, radius, strokeColor, strokeWidth)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun roundedDrawable(
+        fillColor: Int,
+        radiusPx: Float,
+        strokeColor: Int = 0,
+        strokeWidth: Int = 0,
+    ): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusPx
+        setColor(fillColor)
+        if (strokeWidth > 0) {
+            setStroke(strokeWidth, strokeColor)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private inner class ClipboardAdapter : RecyclerView.Adapter<ClipboardAdapter.CardHolder>() {
+
+        inner class CardHolder(
+            val container: LinearLayout,
+            val textView: TextView,
+            val pinButton: TextView,
+            val deleteButton: TextView,
+        ) : RecyclerView.ViewHolder(container)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardHolder {
+            val container = LinearLayout(parent.context).apply {
+                orientation = VERTICAL
+                setPadding(dp(10), dp(6), dp(6), dp(8))
+                isClickable = true
+                isFocusable = true
+                layoutParams = RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    dp(CARD_HEIGHT_DP),
+                ).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
+                }
+            }
+
+            val topRow = LinearLayout(parent.context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            }
+            val pinBtn = TextView(parent.context).apply {
+                text = "📌"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                isClickable = true
+                isFocusable = true
+            }
+            val delBtn = TextView(parent.context).apply {
+                text = "✕"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                isClickable = true
+                isFocusable = true
+            }
+            topRow.addView(pinBtn)
+            topRow.addView(delBtn)
+            container.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            val body = TextView(parent.context).apply {
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                gravity = Gravity.TOP or Gravity.START
+            }
+            container.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+            return CardHolder(container, body, pinBtn, delBtn)
+        }
+
+        override fun getItemCount(): Int = entries.size
+
+        override fun onBindViewHolder(holder: CardHolder, position: Int) {
+            val entry = entries[position]
+            holder.textView.text = entry.text
+            holder.textView.setTextColor(palette.text)
+
+            holder.pinButton.alpha = if (entry.pinned) 1f else 0.35f
+            holder.deleteButton.setTextColor(palette.subText)
+
+            val strokeColor = if (entry.pinned) palette.accent else 0
+            val strokeWidth = if (entry.pinned) dp(1).coerceAtLeast(1) else 0
+            holder.container.background = keyBackground(
+                normalColor = if (showKeyBorders) palette.key else palette.candidateHighlight,
+                pressedColor = palette.keyPressed,
+                strokeColor = strokeColor,
+                strokeWidth = strokeWidth,
+            )
+
+            holder.container.setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onPasteText(entry.text)
+            }
+            holder.pinButton.setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                store?.togglePin(entry.id)
+                refresh()
+            }
+            holder.deleteButton.setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                store?.delete(entry.id)
+                refresh()
+            }
+        }
+    }
+
+    private inner class IconActionView(
+        context: Context,
+        private val isEnter: Boolean,
+    ) : View(context) {
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPath = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val r = minOf(width, height) * 0.24f
+            val ink = if (isEnter) palette.enterText else palette.text
+            val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
+            if (isEnter) {
+                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, stroke, iconPaint, iconPath)
+            } else {
+                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, r, ink, stroke, iconPaint, iconPath)
+            }
+        }
+    }
+
+    companion object {
+        private const val GRID_SPAN_COUNT = 2
+        private const val HEADER_HEIGHT_DP = 38
+        private const val BOTTOM_BAR_HEIGHT_DP = 46
+        private const val CARD_HEIGHT_DP = 92
+        private const val REPEAT_INITIAL_DELAY_MS = 400L
+        private const val REPEAT_INTERVAL_MS = 55L
+    }
+}

@@ -5,13 +5,18 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -36,6 +41,7 @@ class CandidateBarView @JvmOverloads constructor(
     var onOpenSettings: () -> Unit = {}
     var onCycleTheme: () -> Unit = {}
     var onToggleOneHanded: () -> Unit = {}
+    var onOpenClipboard: () -> Unit = {}
     var onExpandChanged: (Boolean) -> Unit = {}
     var onHasCandidatesChanged: (Boolean) -> Unit = {}
 
@@ -69,9 +75,12 @@ class CandidateBarView @JvmOverloads constructor(
     }
 
     private val quickMenuRow: LinearLayout
+    private val inlineScrollView: HorizontalScrollView
+    private val inlineRow: LinearLayout
     private val settingsBtn: ImageButton
     private val themeBtn: ImageButton
     private val oneHandedBtn: ImageButton
+    private val clipboardBtn: ImageButton
     private val recyclerView: RecyclerView
     private val expandBtn: ImageButton
     private val singleRowAdapter = SingleRowAdapter()
@@ -89,6 +98,9 @@ class CandidateBarView @JvmOverloads constructor(
         oneHandedBtn = createIconButton(R.drawable.ic_one_handed_24, R.string.toolbar_one_handed) {
             onToggleOneHanded()
         }
+        clipboardBtn = createIconButton(R.drawable.ic_clipboard_24, R.string.toolbar_clipboard) {
+            onOpenClipboard()
+        }
 
         quickMenuRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -96,6 +108,7 @@ class CandidateBarView @JvmOverloads constructor(
             addView(settingsBtn)
             addView(themeBtn)
             addView(oneHandedBtn)
+            addView(clipboardBtn)
         }
 
         recyclerView = RecyclerView(context).apply {
@@ -126,6 +139,25 @@ class CandidateBarView @JvmOverloads constructor(
         addView(
             quickMenuRow,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL or Gravity.START),
+        )
+
+        inlineRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        inlineScrollView = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = OVER_SCROLL_NEVER
+            isVisible = false
+            addView(
+                inlineRow,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+        }
+        addView(
+            inlineScrollView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
         addView(
             expandBtn,
@@ -164,6 +196,30 @@ class CandidateBarView @JvmOverloads constructor(
 
     val hasCandidates: Boolean
         get() = items.isNotEmpty()
+
+    fun setInlineSuggestions(views: List<View>) {
+        inlineRow.removeAllViews()
+        for (view in views) {
+            inlineRow.addView(
+                view,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                },
+            )
+        }
+        inlineScrollView.scrollTo(0, 0)
+        updateQuickMenuVisibility()
+    }
+
+    fun clearInlineSuggestions() {
+        if (inlineRow.childCount > 0) {
+            setInlineSuggestions(emptyList())
+        }
+    }
 
     fun submitCandidates(candidates: List<MozcCandidateItem>, focusedIndex: Int = -1) {
         val hadCandidates = this.items.isNotEmpty()
@@ -266,7 +322,9 @@ class CandidateBarView @JvmOverloads constructor(
     }
 
     private fun updateQuickMenuVisibility() {
-        quickMenuRow.isVisible = items.isEmpty()
+        val hasInline = inlineRow.childCount > 0
+        quickMenuRow.isVisible = items.isEmpty() && !hasInline
+        inlineScrollView.isVisible = items.isEmpty() && hasInline
         recyclerView.isVisible = items.isNotEmpty()
         if (activeLayoutMode == LayoutMode.SINGLE_ROW) {
             val rvLp = recyclerView.layoutParams as LayoutParams
@@ -281,7 +339,7 @@ class CandidateBarView @JvmOverloads constructor(
     private fun applyPalette() {
         setBackgroundColor(palette.background)
         val tint = palette.toolbarIcon
-        listOf(settingsBtn, themeBtn, oneHandedBtn).forEach { btn ->
+        listOf(settingsBtn, themeBtn, oneHandedBtn, clipboardBtn).forEach { btn ->
             btn.setColorFilter(tint)
             btn.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -349,7 +407,16 @@ class CandidateBarView @JvmOverloads constructor(
         override fun onBindViewHolder(holder: SingleCandidateHolder, position: Int) {
             val item = items[position]
             val isFocused = position == focusedIndex || (focusedIndex < 0 && position == 0)
-            holder.textView.text = item.value
+            holder.textView.text = if (item.description.isNotEmpty()) {
+                SpannableStringBuilder(item.value).apply {
+                    val start = length
+                    append(" ").append(item.description)
+                    setSpan(RelativeSizeSpan(0.62f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(palette.subText), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else {
+                item.value
+            }
             holder.textView.setTextColor(palette.text)
             holder.textView.typeface = if (isFocused) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
             holder.textView.background = if (isFocused) {
@@ -390,12 +457,8 @@ class CandidateBarView @JvmOverloads constructor(
                     1f,
                 )
             }
-            val rowDivider = View(parent.context).apply {
-                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
-            }
             wrapper.addView(row)
-            wrapper.addView(rowDivider)
-            return RowHolder(wrapper, row, rowDivider)
+            return RowHolder(wrapper, row)
         }
 
         override fun onBindViewHolder(holder: RowHolder, position: Int) {
@@ -446,7 +509,7 @@ class CandidateBarView @JvmOverloads constructor(
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        maxWidth = dp(48)
+                        maxWidth = dp(72)
                         setPadding(dp(3), dp(6), 0, 0)
                     }
                     cell.addView(desc)
@@ -461,8 +524,6 @@ class CandidateBarView @JvmOverloads constructor(
                     rowLayout.addView(vDiv)
                 }
             }
-            holder.rowDivider.setBackgroundColor(palette.candidateDivider)
-            holder.rowDivider.isVisible = position < packedRows.lastIndex
         }
     }
 
@@ -475,7 +536,6 @@ class CandidateBarView @JvmOverloads constructor(
     private class RowHolder(
         view: View,
         val rowLayout: LinearLayout,
-        val rowDivider: View,
     ) : RecyclerView.ViewHolder(view)
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -514,7 +574,7 @@ class CandidateBarView @JvmOverloads constructor(
             val minChipW = dp(44)
             val natPad = dp(18)
             val minPad = dp(12)
-            val maxDescW = dp(52)
+            val maxDescW = dp(72)
 
             val metrics = candidates.mapIndexed { idx, item ->
                 val textW = measureTextWidth(item.value)
