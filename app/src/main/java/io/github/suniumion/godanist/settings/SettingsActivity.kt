@@ -52,6 +52,7 @@ import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.mozc.UserDictionaryItem
 import io.github.suniumion.godanist.mozc.UserDictionaryStore
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.PosType
 
 class SettingsActivity : AppCompatActivity() {
@@ -69,6 +70,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var variantRow: View
     private lateinit var variantSummary: TextView
     private lateinit var themeSummary: TextView
+    private lateinit var fontSummary: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -267,6 +269,15 @@ class SettingsActivity : AppCompatActivity() {
     private fun buildAppearanceSection(container: LinearLayout) {
         SettingsUi.addSectionHeader(container, getString(R.string.settings_section_appearance))
 
+        val (_, fSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_font_title),
+            summary = "",
+        ) {
+            showFontDialog()
+        }
+        fontSummary = fSum
+
         SettingsUi.addSliderRow(
             container,
             title = getString(R.string.settings_height_title),
@@ -438,6 +449,10 @@ class SettingsActivity : AppCompatActivity() {
             ThemeMode.LIGHT -> getString(R.string.settings_theme_light)
             ThemeMode.DARK -> getString(R.string.settings_theme_dark)
         }
+        fontSummary.text = when (prefs.keyboardFont) {
+            KeyboardFont.SYSTEM -> getString(R.string.settings_font_system)
+            KeyboardFont.INTER -> getString(R.string.settings_font_inter)
+        }
     }
 
     private fun showGodanVariantDialog() {
@@ -471,6 +486,25 @@ class SettingsActivity : AppCompatActivity() {
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 prefs.themeMode = modes[which]
                 refreshDynamicStates()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showFontDialog() {
+        val fonts = listOf(KeyboardFont.INTER, KeyboardFont.SYSTEM)
+        val labels = arrayOf(
+            getString(R.string.settings_font_inter),
+            getString(R.string.settings_font_system),
+        )
+        val checked = fonts.indexOf(prefs.keyboardFont).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_font_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                prefs.keyboardFont = fonts[which]
+                refreshDynamicStates()
+                jpCarouselAdapter.notifyDataSetChanged()
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -579,6 +613,8 @@ class SettingsActivity : AppCompatActivity() {
             <p>Apache License, Version 2.0 &mdash; Works Applications / UTUMI Hirosi</p>
             <h3>Protocol Buffers (protobuf-javalite) &amp; AndroidX</h3>
             <p>BSD-3-Clause / Apache License, Version 2.0</p>
+            <h3>Inter Font</h3>
+            <p>SIL Open Font License 1.1 &mdash; Rasmus Andersson</p>
             <hr/>
             $mozcCredits
             </body></html>
@@ -702,16 +738,19 @@ class SettingsActivity : AppCompatActivity() {
                 ThemeMode.SYSTEM -> GboardDefaultPalette.forNightMode(sysDark)
             }
 
+            val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
             holder.previewContainer.removeAllViews()
             val preview: View = if (mode == JapaneseKeyboardMode.GODAN) {
                 GodanKeyboardView(ctx).apply {
                     setPalette(palette)
+                    setKeyboardFont(font)
                     layoutStyle = prefs.godanLayoutStyle
                     inputAllowed = { false }
                 }
             } else {
                 QwertyKeyboardView(ctx).apply {
                     setPalette(palette)
+                    setKeyboardFont(font)
                     this.mode = QwertyMode.ROMAJI_JAPANESE
                     isEnabled = false
                 }

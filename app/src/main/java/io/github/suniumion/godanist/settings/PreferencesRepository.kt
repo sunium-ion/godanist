@@ -37,6 +37,16 @@ enum class OneHandedMode(val prefValue: String) {
     }
 }
 
+enum class KeyboardFont(val prefValue: String) {
+    SYSTEM("system"),
+    INTER("inter");
+
+    companion object {
+        fun fromPref(value: String?): KeyboardFont =
+            entries.firstOrNull { it.prefValue == value } ?: INTER
+    }
+}
+
 class PreferencesRepository(context: Context) {
     val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -58,6 +68,10 @@ class PreferencesRepository(context: Context) {
     var themeMode: ThemeMode
         get() = ThemeMode.fromPref(prefs.getString(KEY_THEME_MODE, null))
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value.prefValue).apply()
+
+    var keyboardFont: KeyboardFont
+        get() = KeyboardFont.fromPref(prefs.getString(KEY_KEYBOARD_FONT, null))
+        set(value) = prefs.edit().putString(KEY_KEYBOARD_FONT, value.prefValue).apply()
 
     var oneHandedMode: OneHandedMode
         get() = OneHandedMode.fromPref(prefs.getString(KEY_ONE_HANDED_MODE, null))
@@ -116,6 +130,7 @@ class PreferencesRepository(context: Context) {
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
         const val KEY_GODAN_LAYOUT_STYLE = "godan_layout_style"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_KEYBOARD_FONT = "keyboard_font"
         const val KEY_ONE_HANDED_MODE = "one_handed_mode"
         const val KEY_SOUND = "key_sound"
         const val KEY_VIBRATION = "key_vibration"

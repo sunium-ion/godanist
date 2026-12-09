@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
@@ -58,6 +59,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
     var onStepFeedback: () -> Unit = {}
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
+    private var customTypeface: Typeface? = null
     private val historyStore = SymbolHistoryStore(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
     )
@@ -247,6 +249,16 @@ class SymbolKeyboardView @JvmOverloads constructor(
     fun setPalette(palette: GboardDefaultPalette.Palette) {
         this.palette = palette
         applyThemeToStaticChrome()
+        rebuildSubTabs()
+        updateMajorTabStyles()
+        gridAdapter.notifyDataSetChanged()
+    }
+
+    fun setKeyboardFont(typeface: Typeface?) {
+        customTypeface = typeface
+        val base = typeface ?: Typeface.DEFAULT
+        backButton.typeface = base
+        emptyHistoryView.typeface = base
         rebuildSubTabs()
         updateMajorTabStyles()
         gridAdapter.notifyDataSetChanged()
@@ -475,6 +487,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
             holder.label.apply {
                 text = item
                 setTextColor(palette.text)
+                typeface = customTypeface ?: Typeface.DEFAULT
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 13.5f else 19f)
                 setPadding(if (wide) dp(6) else dp(2), 0, if (wide) dp(6) else dp(2), 0)
                 background = keyBackground(

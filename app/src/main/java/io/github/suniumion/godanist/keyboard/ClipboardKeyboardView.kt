@@ -51,6 +51,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
     var onStepFeedback: () -> Unit = {}
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
+    private var customTypeface: Typeface? = null
     private var store: ClipboardHistoryStore? = null
     private var entries: List<ClipboardEntry> = emptyList()
 
@@ -230,6 +231,16 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         adapter.notifyDataSetChanged()
     }
 
+    fun setKeyboardFont(typeface: Typeface?) {
+        customTypeface = typeface
+        val base = typeface ?: Typeface.DEFAULT
+        titleView.typeface = Typeface.create(base, Typeface.BOLD)
+        clearButton.typeface = base
+        emptyView.typeface = base
+        backButton.typeface = base
+        adapter.notifyDataSetChanged()
+    }
+
     override fun onDetachedFromWindow() {
         cancelBackspaceRepeat()
         super.onDetachedFromWindow()
@@ -392,6 +403,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             val entry = entries[position]
             holder.textView.text = entry.text
             holder.textView.setTextColor(palette.text)
+            holder.textView.typeface = customTypeface ?: Typeface.DEFAULT
 
             holder.pinButton.alpha = if (entry.pinned) 1f else 0.35f
             holder.deleteButton.setTextColor(palette.subText)
