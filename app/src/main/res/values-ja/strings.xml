@@ -32,6 +32,9 @@
     <string name="settings_theme_system">システム設定に従う</string>
     <string name="settings_theme_light">ライト</string>
     <string name="settings_theme_dark">ダーク</string>
+    <string name="settings_font_title">キーボードフォント</string>
+    <string name="settings_font_system">システム標準</string>
+    <string name="settings_font_inter">Inter</string>
     <string name="settings_sound_title">キー操作音</string>
     <string name="settings_vibration_title">キー操作バイブレーション</string>
     <string name="settings_popup_title">キーポップアップ表示</string>
@@ -60,6 +63,7 @@
 
     <string name="user_dict_title">ユーザー辞書</string>
     <string name="user_dict_add">単語を追加</string>
+    <string name="user_dict_edit">単語を編集</string>
     <string name="user_dict_import">TSV インポート</string>
     <string name="user_dict_export">TSV エクスポート</string>
     <string name="user_dict_reading">読み（ひらがな）</string>
@@ -74,4 +78,5 @@
     <string name="toolbar_settings">設定</string>
     <string name="toolbar_theme">テーマ切替</string>
     <string name="toolbar_one_handed">片手モード</string>
+    <string name="toolbar_clipboard">クリップボード</string>
 </resources>
