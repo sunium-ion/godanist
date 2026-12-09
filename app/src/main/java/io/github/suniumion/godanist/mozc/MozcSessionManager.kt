@@ -637,10 +637,11 @@ class MozcSessionManager internal constructor(
 
         val candidateList = if (output.hasAllCandidateWords()) output.allCandidateWords else null
         val candidates = candidateList?.candidatesList?.map { cw ->
+            val rawDesc = if (cw.hasAnnotation()) cw.annotation.description else ""
             MozcCandidateItem(
                 id = cw.id,
                 value = cw.value,
-                description = if (cw.hasAnnotation()) cw.annotation.description else "",
+                description = CandidateAnnotationFormatter.format(cw.value, rawDesc),
             )
         }.orEmpty()
         val focusedIdx = if (candidateList != null && candidateList.hasFocusedIndex()) {
