@@ -255,15 +255,15 @@ class QwertyKeyboardView @JvmOverloads constructor(
         )
         newRows.add(
             buildList {
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "?123", weight = 1.38f, isSpecial = true))
                 add(
                     KeySpec(
                         KeyAction.CmdKey(QwertyCommand.MODE_SWITCH),
                         if (mode == QwertyMode.ENGLISH) "aあ" else "あa",
-                        weight = 1.05f,
+                        weight = 1.25f,
                         isSpecial = true,
                     ),
                 )
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "!?#", weight = 1.18f, isSpecial = true))
                 add(
                     if (mode == QwertyMode.ROMAJI_JAPANESE) {
                         KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.95f)

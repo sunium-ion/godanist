@@ -1,22 +1,28 @@
 package io.github.suniumion.godanist.keyboard
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.graphics.ColorUtils
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
-import kotlin.math.min
 
 enum class SymbolCommand {
     BACK_TO_PREVIOUS,
@@ -29,306 +35,495 @@ enum class SymbolCommand {
 class SymbolKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : ViewGroup(context, attrs) {
+) : LinearLayout(context, attrs) {
 
     var enterAction: EnterAction = EnterAction.NEWLINE
         set(value) {
-            if (field != value) {
-                field = value
-                rowKeyViews.flatten().forEach { it.invalidate() }
-            }
+            field = value
+            enterButton.invalidate()
         }
 
     var showKeyBorders: Boolean = true
         set(value) {
-            if (field != value) {
-                field = value
-                rowKeyViews.flatten().forEach { it.invalidate() }
-            }
+            field = value
+            applyThemeToStaticChrome()
+            gridAdapter.notifyDataSetChanged()
         }
 
     var onLiteral: (String) -> Unit = {}
+    var onDirectLiteral: (String) -> Unit = {}
     var onCommand: (SymbolCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
     var onKeyTouchFeedback: () -> Unit = {}
+    var onStepFeedback: () -> Unit = {}
 
-    private sealed interface Action {
-        data class Text(val text: String) : Action
-        data class Cmd(val command: SymbolCommand) : Action
+    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
+    private val historyStore = SymbolHistoryStore(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+    )
+
+    private var activeMajor: SymbolMajorCategory = SymbolMajorCategory.SYMBOLS
+    private val selectedSubIndexByMajor = mutableMapOf(
+        SymbolMajorCategory.SYMBOLS to 0,
+        SymbolMajorCategory.KAOMOJI to 0,
+        SymbolMajorCategory.EMOJI to 0,
+    )
+
+    private var currentItems: List<String> = emptyList()
+    private var currentDirectCommit: Boolean = false
+
+    private val subTabScrollView: HorizontalScrollView
+    private val subTabRow: LinearLayout
+    private val subTabDivider: View
+    private val contentFrame: FrameLayout
+    private val recyclerView: RecyclerView
+    private val emptyHistoryView: TextView
+    private val bottomBarDivider: View
+    private val bottomBar: LinearLayout
+    private val backButton: TextView
+    private val majorTabButtons = LinkedHashMap<SymbolMajorCategory, TextView>()
+    private val backspaceButton: IconActionView
+    private val enterButton: IconActionView
+
+    private val gridLayoutManager: GridLayoutManager
+    private val gridAdapter = SymbolGridAdapter()
+
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            if (!isBackspacePressed) return
+            onInteraction()
+            onStepFeedback()
+            onCommand(SymbolCommand.BACKSPACE)
+            postDelayed(this, REPEAT_INTERVAL_MS)
+        }
     }
-
-    private data class KeySpec(
-        val action: Action,
-        val label: String,
-        val weight: Float = 1f,
-        val isSpecial: Boolean = false,
-        val isEnter: Boolean = false,
-        val isSpace: Boolean = false,
-    )
-
-    private var pageIndex: Int = 0
-    private var rowKeyViews = mutableListOf<List<SymKeyView>>()
-    private var activePointerId: Int? = null
-    private var activeKeyView: SymKeyView? = null
-
-    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
-    )
+    private var isBackspacePressed = false
 
     init {
-        setPadding(dp(3), dp(5), dp(3), dp(5))
-        rebuildKeys()
-        applyPalette()
+        orientation = VERTICAL
+        setPadding(0, dp(2), 0, dp(4))
+
+        subTabScrollView = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = OVER_SCROLL_NEVER
+        }
+        subTabRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+        }
+        subTabScrollView.addView(
+            subTabRow,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT),
+        )
+        addView(subTabScrollView, LayoutParams(LayoutParams.MATCH_PARENT, dp(SUB_TAB_HEIGHT_DP)))
+
+        subTabDivider = View(context)
+        addView(subTabDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+
+        contentFrame = FrameLayout(context)
+        gridLayoutManager = GridLayoutManager(context, GRID_SPAN_COUNT).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    val item = currentItems.getOrNull(position) ?: return 1
+                    return if (isWideCell(item)) 2 else 1
+                }
+            }
+        }
+        recyclerView = RecyclerView(context).apply {
+            layoutManager = gridLayoutManager
+            adapter = gridAdapter
+            clipToPadding = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        contentFrame.addView(
+            recyclerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        emptyHistoryView = TextView(context).apply {
+            text = "最近使った記号・顔文字・絵文字がここに表示されます"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+            visibility = View.GONE
+        }
+        contentFrame.addView(
+            emptyHistoryView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        addView(contentFrame, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        bottomBarDivider = View(context)
+        addView(bottomBarDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+
+        bottomBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), 0)
+        }
+
+        backButton = TextView(context).apply {
+            text = "戻る"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onCommand(SymbolCommand.BACK_TO_PREVIOUS)
+            }
+        }
+        bottomBar.addView(
+            backButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.1f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+
+        for (category in SymbolMajorCategory.entries) {
+            val tab = TextView(context).apply {
+                text = category.label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                maxLines = 1
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    onInteraction()
+                    onKeyTouchFeedback()
+                    selectMajorCategory(category)
+                }
+            }
+            majorTabButtons[category] = tab
+            bottomBar.addView(
+                tab,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                },
+            )
+        }
+
+        backspaceButton = IconActionView(context, isEnter = false).apply {
+            contentDescription = "Backspace"
+            setupBackspaceTouchListener(this)
+        }
+        bottomBar.addView(
+            backspaceButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+
+        enterButton = IconActionView(context, isEnter = true).apply {
+            contentDescription = "Enter"
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onCommand(SymbolCommand.ENTER)
+            }
+        }
+        bottomBar.addView(
+            enterButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.15f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+
+        addView(bottomBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(BOTTOM_BAR_HEIGHT_DP)))
+
+        setPalette(palette)
+        reloadCurrentCategory()
     }
 
     fun setPalette(palette: GboardDefaultPalette.Palette) {
         this.palette = palette
-        applyPalette()
+        applyThemeToStaticChrome()
+        rebuildSubTabs()
+        updateMajorTabStyles()
+        gridAdapter.notifyDataSetChanged()
     }
 
-    private fun applyPalette() {
-        setBackgroundColor(palette.background)
-        rowKeyViews.flatten().forEach { it.invalidate() }
-    }
-
-    private fun rebuildKeys() {
-        clearActive()
-        removeAllViews()
-        rowKeyViews.clear()
-
-        val page0 = listOf(
-            "1234567890".map { KeySpec(Action.Text(it.toString()), it.toString()) },
-            listOf("@", "#", "¥", "_", "&", "-", "+", "(", ")", "/").map {
-                KeySpec(Action.Text(it), it)
-            },
-            buildList {
-                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "=\\<", weight = 1.48f, isSpecial = true))
-                for (s in listOf("*", "\"", "'", ":", ";", "!", "?")) {
-                    add(KeySpec(Action.Text(s), s))
-                }
-                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
-            },
-            listOf(
-                KeySpec(Action.Cmd(SymbolCommand.BACK_TO_PREVIOUS), "戻る", weight = 1.5f, isSpecial = true),
-                KeySpec(Action.Text("、"), "、", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.SPACE), "", weight = 3.8f, isSpace = true),
-                KeySpec(Action.Text("。"), "。", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.ENTER), "", weight = 1.5f, isSpecial = true, isEnter = true),
-            ),
-        )
-
-        val page1 = listOf(
-            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "△").map {
-                KeySpec(Action.Text(it), it)
-            },
-            listOf("£", "¢", "€", "°", "^", "=", "{", "}", "\\", "%").map {
-                KeySpec(Action.Text(it), it)
-            },
-            buildList {
-                add(KeySpec(Action.Cmd(SymbolCommand.TOGGLE_PAGE), "?123", weight = 1.48f, isSpecial = true))
-                for (s in listOf("「", "」", "『", "』", "【", "】", "〜")) {
-                    add(KeySpec(Action.Text(s), s))
-                }
-                add(KeySpec(Action.Cmd(SymbolCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
-            },
-            listOf(
-                KeySpec(Action.Cmd(SymbolCommand.BACK_TO_PREVIOUS), "戻る", weight = 1.5f, isSpecial = true),
-                KeySpec(Action.Text("（"), "（", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.SPACE), "", weight = 3.8f, isSpace = true),
-                KeySpec(Action.Text("）"), "）", weight = 1f),
-                KeySpec(Action.Cmd(SymbolCommand.ENTER), "", weight = 1.5f, isSpecial = true, isEnter = true),
-            ),
-        )
-
-        val rows = if (pageIndex == 0) page0 else page1
-        for (row in rows) {
-            val views = row.map { spec -> SymKeyView(spec).also { addView(it) } }
-            rowKeyViews += views
+    fun refreshHistory() {
+        if (activeMajor == SymbolMajorCategory.HISTORY) {
+            reloadCurrentCategory()
         }
-        requestLayout()
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = MeasureSpec.getSize(heightMeasureSpec)
-        val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
-        val innerH = (height - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
-        val rowH = (innerH / rowKeyViews.size.coerceAtLeast(1)).toInt()
+    override fun onDetachedFromWindow() {
+        cancelBackspaceRepeat()
+        super.onDetachedFromWindow()
+    }
 
-        for (row in rowKeyViews) {
-            val totalWeight = row.sumOf { it.spec.weight.toDouble() }.toFloat().coerceAtLeast(1f)
-            for (kv in row) {
-                val kw = (innerW * (kv.spec.weight / totalWeight)).toInt()
-                kv.measure(
-                    MeasureSpec.makeMeasureSpec(kw, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(rowH, MeasureSpec.EXACTLY),
+    private fun selectMajorCategory(category: SymbolMajorCategory) {
+        if (activeMajor == category) return
+        activeMajor = category
+        reloadCurrentCategory()
+        updateMajorTabStyles()
+    }
+
+    private fun reloadCurrentCategory() {
+        val subCategories = SymbolCatalog.subCategoriesFor(activeMajor)
+        val hasSubTabs = subCategories.isNotEmpty()
+
+        subTabScrollView.visibility = if (hasSubTabs) View.VISIBLE else View.GONE
+        subTabDivider.visibility = if (hasSubTabs) View.VISIBLE else View.GONE
+
+        if (activeMajor == SymbolMajorCategory.HISTORY) {
+            currentItems = historyStore.getHistory()
+            currentDirectCommit = false
+            emptyHistoryView.visibility = if (currentItems.isEmpty()) View.VISIBLE else View.GONE
+            recyclerView.visibility = if (currentItems.isEmpty()) View.GONE else View.VISIBLE
+        } else {
+            val selectedIdx = (selectedSubIndexByMajor[activeMajor] ?: 0)
+                .coerceIn(0, (subCategories.size - 1).coerceAtLeast(0))
+            selectedSubIndexByMajor[activeMajor] = selectedIdx
+            val sub = subCategories.getOrNull(selectedIdx)
+            currentItems = sub?.items.orEmpty()
+            currentDirectCommit = sub?.directCommit ?: false
+            emptyHistoryView.visibility = View.GONE
+            recyclerView.visibility = View.VISIBLE
+        }
+
+        rebuildSubTabs()
+        gridAdapter.notifyDataSetChanged()
+        recyclerView.scrollToPosition(0)
+    }
+
+    private fun rebuildSubTabs() {
+        subTabRow.removeAllViews()
+        val subCategories = SymbolCatalog.subCategoriesFor(activeMajor)
+        if (subCategories.isEmpty()) return
+
+        val selectedIdx = (selectedSubIndexByMajor[activeMajor] ?: 0)
+            .coerceIn(0, subCategories.lastIndex)
+
+        subCategories.forEachIndexed { index, sub ->
+            val selected = index == selectedIdx
+            val chip = TextView(context).apply {
+                text = sub.label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                setTextColor(if (selected) palette.text else palette.subText)
+                typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                background = if (selected) {
+                    roundedDrawable(palette.candidateHighlight, dp(14).toFloat(), strokeColor = palette.accent, strokeWidth = dp(1))
+                } else {
+                    roundedDrawable(0x00000000, dp(14).toFloat())
+                }
+                setOnClickListener {
+                    onInteraction()
+                    onKeyTouchFeedback()
+                    selectedSubIndexByMajor[activeMajor] = index
+                    reloadCurrentCategory()
+                }
+            }
+            subTabRow.addView(
+                chip,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                },
+            )
+        }
+    }
+
+    private fun updateMajorTabStyles() {
+        for ((category, tab) in majorTabButtons) {
+            val selected = category == activeMajor
+            tab.setTextColor(if (selected) palette.text else palette.subText)
+            tab.typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            tab.background = if (selected) {
+                roundedDrawable(
+                    palette.candidateHighlight,
+                    dp(8).toFloat(),
+                    strokeColor = palette.accent,
+                    strokeWidth = dp(1),
+                )
+            } else {
+                keyBackground(
+                    normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+                    pressedColor = palette.specialKeyPressed,
                 )
             }
         }
-        setMeasuredDimension(width, height)
     }
 
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
-        val innerH = (height - paddingTop - paddingBottom).coerceAtLeast(0).toFloat()
-        val rowH = innerH / rowKeyViews.size.coerceAtLeast(1)
+    private fun applyThemeToStaticChrome() {
+        setBackgroundColor(palette.background)
+        subTabDivider.setBackgroundColor(palette.candidateDivider)
+        bottomBarDivider.setBackgroundColor(palette.candidateDivider)
+        emptyHistoryView.setTextColor(palette.subText)
 
-        rowKeyViews.forEachIndexed { rowIdx, row ->
-            val totalWeight = row.sumOf { it.spec.weight.toDouble() }.toFloat().coerceAtLeast(1f)
-            var x = paddingLeft.toFloat()
-            val top = (paddingTop + rowIdx * rowH).toInt()
-            val bottom = (paddingTop + (rowIdx + 1) * rowH).toInt()
-            for (kv in row) {
-                val kw = innerW * (kv.spec.weight / totalWeight)
-                kv.layout(x.toInt(), top, (x + kw).toInt(), bottom)
-                x += kw
+        backButton.setTextColor(palette.text)
+        backButton.background = keyBackground(
+            normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+            pressedColor = palette.specialKeyPressed,
+        )
+
+        backspaceButton.background = keyBackground(
+            normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+            pressedColor = palette.specialKeyPressed,
+        )
+        backspaceButton.invalidate()
+
+        enterButton.background = keyBackground(
+            normalColor = palette.enterKey,
+            pressedColor = palette.enterKeyPressed,
+        )
+        enterButton.invalidate()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupBackspaceTouchListener(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    isBackspacePressed = true
+                    onInteraction()
+                    onKeyTouchFeedback()
+                    onCommand(SymbolCommand.BACKSPACE)
+                    removeCallbacks(repeatRunnable)
+                    postDelayed(repeatRunnable, REPEAT_INITIAL_DELAY_MS)
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    cancelBackspaceRepeat()
+                    true
+                }
+
+                else -> false
             }
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                val idx = event.actionIndex
-                val hit = findKeyAt(event.getX(idx), event.getY(idx)) ?: return true
-                onInteraction()
-                activePointerId = event.getPointerId(idx)
-                activeKeyView = hit
-                hit.isKeyPressed = true
-                hit.invalidate()
-                onKeyTouchFeedback()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val pid = event.getPointerId(event.actionIndex)
-                val kv = activeKeyView
-                clearActive()
-                if (pid == activePointerId || kv != null) {
-                    when (val action = kv?.spec?.action) {
-                        is Action.Text -> onLiteral(action.text)
-                        is Action.Cmd -> {
-                            if (action.command == SymbolCommand.TOGGLE_PAGE) {
-                                pageIndex = 1 - pageIndex
-                                rebuildKeys()
-                            } else {
-                                onCommand(action.command)
-                            }
-                        }
-                        null -> Unit
-                    }
-                }
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                clearActive()
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
+    private fun cancelBackspaceRepeat() {
+        isBackspacePressed = false
+        removeCallbacks(repeatRunnable)
     }
 
-    private fun clearActive() {
-        activeKeyView?.let {
-            it.isKeyPressed = false
-            it.invalidate()
-        }
-        activePointerId = null
-        activeKeyView = null
+    private fun isWideCell(item: String): Boolean {
+        if (activeMajor == SymbolMajorCategory.KAOMOJI) return true
+        return item.length >= 3 && !SymbolCatalog.isDirectCommitSymbol(item) ||
+            (SymbolCatalog.isDirectCommitSymbol(item) && item.codePointCount(0, item.length) >= 3 && !item.contains('\uFE0F'))
     }
 
-    private fun findKeyAt(x: Float, y: Float): SymKeyView? {
-        for (row in rowKeyViews) {
-            for (kv in row) {
-                if (x >= kv.left && x < kv.right && y >= kv.top && y < kv.bottom) return kv
-            }
+    private fun keyBackground(normalColor: Int, pressedColor: Int): StateListDrawable {
+        val radius = dp(7).toFloat()
+        val normal = roundedDrawable(normalColor, radius)
+        val pressed = roundedDrawable(pressedColor, radius)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(), normal)
         }
-        return null
     }
 
-    private inner class SymKeyView(val spec: KeySpec) : View(context) {
-        var isKeyPressed = false
-        private val rect = RectF()
-        private val shadowRect = RectF()
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val iconPath = Path()
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val padX = dp(2.4f)
-            val padY = dp(3.5f)
-            val radius = when {
-                spec.isEnter -> dp(10f)
-                spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
-                else -> dp(7f)
-            }
-            rect.set(padX, padY, w - padX, h - padY)
-
-            val fill = when {
-                isKeyPressed && spec.isEnter -> palette.enterKeyPressed
-                isKeyPressed && spec.isSpecial -> palette.specialKeyPressed
-                isKeyPressed -> palette.keyPressed
-                spec.isEnter -> palette.enterKey
-                spec.isSpecial -> palette.specialKey
-                else -> palette.key
-            }
-            if (showKeyBorders) {
-                shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-                shadowPaint.color = palette.keyShadow
-                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
-
-                bgPaint.color = fill
-                canvas.drawRoundRect(rect, radius, radius, bgPaint)
-            } else {
-                val flatFill = when {
-                    spec.isEnter || isKeyPressed -> fill
-                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 110)
-                    else -> 0
-                }
-                if (flatFill != 0) {
-                    bgPaint.color = flatFill
-                    canvas.drawRoundRect(rect, radius, radius, bgPaint)
-                }
-            }
-
-            val ink = if (spec.isEnter) palette.enterText else palette.text
-            val cx = rect.centerX()
-            val cy = rect.centerY()
-            val minDim = min(rect.width(), rect.height())
-            val stroke = dp(1.85f)
-
-            when ((spec.action as? Action.Cmd)?.command) {
-                SymbolCommand.BACKSPACE -> {
-                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint, iconPath)
-                    return
-                }
-                SymbolCommand.ENTER -> {
-                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.25f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
-                    return
-                }
-                SymbolCommand.SPACE -> {
-                    KeyboardKeyIcons.drawSpaceBar(canvas, cx, cy, minDim * 0.22f, palette.subText, dp(2.0f), iconPaint, iconPath)
-                    return
-                }
-                else -> Unit
-            }
-
-            textPaint.typeface = Typeface.SANS_SERIF
-            val label = spec.label
-            textPaint.color = if (spec.isSpace) palette.subText else ink
-            textPaint.textSize = if (label.length >= 2) sp(13.5f) else sp(18.5f)
-            val fm = textPaint.fontMetrics
-            canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint)
+    private fun roundedDrawable(
+        fillColor: Int,
+        radiusPx: Float,
+        strokeColor: Int = 0,
+        strokeWidth: Int = 0,
+    ): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusPx
+        setColor(fillColor)
+        if (strokeWidth > 0) {
+            setStroke(strokeWidth, strokeColor)
         }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    private fun dp(value: Float): Float = value * resources.displayMetrics.density
-    private fun sp(value: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
+
+    private inner class SymbolGridAdapter : RecyclerView.Adapter<SymbolGridAdapter.CellHolder>() {
+
+        inner class CellHolder(val label: TextView) : RecyclerView.ViewHolder(label)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CellHolder {
+            val cell = TextView(parent.context).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                isFocusable = true
+                val lp = RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    dp(CELL_HEIGHT_DP),
+                ).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                }
+                layoutParams = lp
+            }
+            return CellHolder(cell)
+        }
+
+        override fun getItemCount(): Int = currentItems.size
+
+        override fun onBindViewHolder(holder: CellHolder, position: Int) {
+            val item = currentItems[position]
+            val wide = isWideCell(item)
+            holder.label.apply {
+                text = item
+                setTextColor(palette.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 13.5f else 19f)
+                setPadding(if (wide) dp(6) else dp(2), 0, if (wide) dp(6) else dp(2), 0)
+                background = keyBackground(
+                    normalColor = if (showKeyBorders) palette.key else 0x00000000,
+                    pressedColor = palette.keyPressed,
+                )
+                setOnClickListener {
+                    onInteraction()
+                    onKeyTouchFeedback()
+                    historyStore.record(item)
+                    if (currentDirectCommit || SymbolCatalog.isDirectCommitSymbol(item)) {
+                        onDirectLiteral(item)
+                    } else {
+                        onLiteral(item)
+                    }
+                }
+            }
+        }
+    }
+
+    private inner class IconActionView(
+        context: Context,
+        private val isEnter: Boolean,
+    ) : View(context) {
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPath = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val r = minOf(width, height) * 0.24f
+            val ink = if (isEnter) palette.enterText else palette.text
+            val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
+            if (isEnter) {
+                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, stroke, iconPaint, iconPath)
+            } else {
+                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, r, ink, stroke, iconPaint, iconPath)
+            }
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "godanist_symbol_history"
+        private const val GRID_SPAN_COUNT = 6
+        private const val SUB_TAB_HEIGHT_DP = 38
+        private const val BOTTOM_BAR_HEIGHT_DP = 46
+        private const val CELL_HEIGHT_DP = 42
+        private const val REPEAT_INITIAL_DELAY_MS = 400L
+        private const val REPEAT_INTERVAL_MS = 55L
+    }
 }
