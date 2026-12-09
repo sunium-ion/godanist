@@ -75,7 +75,10 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         prefs = PreferencesRepository(this)
-        userDictStore = UserDictionaryStore(MozcDataInitializer.userDictionaryFile(this))
+        userDictStore = UserDictionaryStore(
+            MozcDataInitializer.userDictionaryFile(this),
+            isMasterEnabled = { prefs.userDictionaryEnabled },
+        )
         mozc = MozcSessionManager.getInstance(this).apply { initializeAsync() }
 
         val root = LinearLayout(this).apply {
@@ -338,6 +341,8 @@ class SettingsActivity : AppCompatActivity() {
             initialChecked = prefs.userDictionaryEnabled,
         ) { enabled ->
             prefs.userDictionaryEnabled = enabled
+            userDictStore.syncMozcDb()
+            mozc.reloadUserDictionary()
         }
 
         SettingsUi.addActionRow(
@@ -345,7 +350,7 @@ class SettingsActivity : AppCompatActivity() {
             title = getString(R.string.settings_user_dict_manage_title),
             summary = getString(R.string.settings_user_dict_manage_summary),
         ) {
-            showUserDictionaryDialog()
+            startActivity(Intent(this, UserDictionaryActivity::class.java))
         }
 
         SettingsUi.addSwitchRow(
