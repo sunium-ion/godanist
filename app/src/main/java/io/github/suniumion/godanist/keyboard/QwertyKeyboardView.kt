@@ -104,6 +104,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     var longPressTimeoutMs: Long = 340L
     var flickSensitivityValue: Int = 72
+    var inputAllowed: () -> Boolean = { true }
     var onChar: (Char) -> Unit = {}
     var onCommand: (QwertyCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
@@ -409,6 +410,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!inputAllowed()) {
+            if (activeKeyView != null) cancelInput()
+            return false
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val idx = event.actionIndex
