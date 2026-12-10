@@ -19,7 +19,11 @@
     <string name="settings_section_operation">操作・入力</string>
     <string name="settings_jp_keyboard_title">日本語キーボード</string>
     <string name="settings_jp_godan">Godan</string>
+    <string name="settings_jp_flick">12キーフリック</string>
     <string name="settings_jp_romaji">日本語ローマ字 (QWERTY)</string>
+    <string name="settings_en_keyboard_title">英語キーボード</string>
+    <string name="settings_en_qwerty">英語 (QWERTY)</string>
+    <string name="settings_en_flick">英語 12キーフリック</string>
     <string name="settings_godan_variant_title">Godan 配列タイプ</string>
     <string name="settings_godan_variant_plus">Godan+（拡張・拗音ショートカット）</string>
     <string name="settings_godan_variant_original">Godan（オリジナル）</string>

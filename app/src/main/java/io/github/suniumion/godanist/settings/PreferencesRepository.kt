@@ -6,11 +6,22 @@ import io.github.suniumion.godanist.godan.GodanLayoutStyle
 
 enum class JapaneseKeyboardMode(val prefValue: String) {
     GODAN("godan"),
+    JAPANESE_FLICK("japanese_flick"),
     ROMAJI_QWERTY("romaji_qwerty");
 
     companion object {
         fun fromPref(value: String?): JapaneseKeyboardMode =
             entries.firstOrNull { it.prefValue == value } ?: GODAN
+    }
+}
+
+enum class EnglishKeyboardMode(val prefValue: String) {
+    QWERTY("qwerty"),
+    FLICK_12KEY("flick_12key");
+
+    companion object {
+        fun fromPref(value: String?): EnglishKeyboardMode =
+            entries.firstOrNull { it.prefValue == value } ?: QWERTY
     }
 }
 
@@ -54,6 +65,10 @@ class PreferencesRepository(context: Context) {
     var japaneseKeyboard: JapaneseKeyboardMode
         get() = JapaneseKeyboardMode.fromPref(prefs.getString(KEY_JAPANESE_KEYBOARD, null))
         set(value) = prefs.edit().putString(KEY_JAPANESE_KEYBOARD, value.prefValue).apply()
+
+    var englishKeyboard: EnglishKeyboardMode
+        get() = EnglishKeyboardMode.fromPref(prefs.getString(KEY_ENGLISH_KEYBOARD, null))
+        set(value) = prefs.edit().putString(KEY_ENGLISH_KEYBOARD, value.prefValue).apply()
 
     var godanLayoutStyle: GodanLayoutStyle
         get() = when (prefs.getString(KEY_GODAN_LAYOUT_STYLE, null)) {
@@ -110,11 +125,11 @@ class PreferencesRepository(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_TWO_ROW_CANDIDATES, value).apply()
 
     var keyboardHeightScale: Int
-        get() = prefs.getInt(KEY_HEIGHT_SCALE, 105).coerceIn(85, 120)
+        get() = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(85, 120)
         set(value) = prefs.edit().putInt(KEY_HEIGHT_SCALE, value.coerceIn(85, 120)).apply()
 
     var flickSensitivity: Int
-        get() = prefs.getInt(KEY_FLICK_SENSITIVITY, 72).coerceIn(60, 170)
+        get() = prefs.getInt(KEY_FLICK_SENSITIVITY, 100).coerceIn(60, 170)
         set(value) = prefs.edit().putInt(KEY_FLICK_SENSITIVITY, value.coerceIn(60, 170)).apply()
 
     var userDictionaryEnabled: Boolean
@@ -128,6 +143,7 @@ class PreferencesRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "godanist_prefs"
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
+        const val KEY_ENGLISH_KEYBOARD = "english_keyboard"
         const val KEY_GODAN_LAYOUT_STYLE = "godan_layout_style"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_KEYBOARD_FONT = "keyboard_font"

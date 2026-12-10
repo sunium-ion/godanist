@@ -44,6 +44,8 @@ import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.godan.GodanKeyboardView
 import io.github.suniumion.godanist.godan.GodanLayoutStyle
 import io.github.suniumion.godanist.ime.GodanistImeService
+import io.github.suniumion.godanist.keyboard.FlickKeyboardMode
+import io.github.suniumion.godanist.keyboard.FlickKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyMode
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
@@ -66,7 +68,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupSummary: TextView
     private lateinit var setupButton: MaterialButton
 
-    private lateinit var jpCarouselAdapter: PreviewCarouselAdapter
+    private lateinit var jpCarouselAdapter: PreviewCarouselAdapter<JapaneseKeyboardMode>
+    private lateinit var enCarouselAdapter: PreviewCarouselAdapter<EnglishKeyboardMode>
     private lateinit var variantRow: View
     private lateinit var variantSummary: TextView
     private lateinit var themeSummary: TextView
@@ -190,6 +193,7 @@ class SettingsActivity : AppCompatActivity() {
 
         val options = listOf(
             JapaneseKeyboardMode.GODAN to getString(R.string.settings_jp_godan),
+            JapaneseKeyboardMode.JAPANESE_FLICK to getString(R.string.settings_jp_flick),
             JapaneseKeyboardMode.ROMAJI_QWERTY to getString(R.string.settings_jp_romaji),
         )
         val screenWidth = resources.displayMetrics.widthPixels
@@ -223,6 +227,26 @@ class SettingsActivity : AppCompatActivity() {
         }
         variantRow = vRow
         variantSummary = vSum
+
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_en_keyboard_title))
+        val enOptions = listOf(
+            EnglishKeyboardMode.QWERTY to getString(R.string.settings_en_qwerty),
+            EnglishKeyboardMode.FLICK_12KEY to getString(R.string.settings_en_flick),
+        )
+        val enRv = RecyclerView(this).apply {
+            this.layoutManager = LinearLayoutManager(this@SettingsActivity, LinearLayoutManager.HORIZONTAL, false)
+            clipToPadding = false
+            setPadding(peekPadding, SettingsUi.dp(context, 4), peekPadding, SettingsUi.dp(context, 4))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            itemAnimator = null
+        }
+        enCarouselAdapter = PreviewCarouselAdapter(enOptions, prefs.englishKeyboard, cardWidth) { selected ->
+            prefs.englishKeyboard = selected
+            refreshDynamicStates()
+        }
+        enRv.adapter = enCarouselAdapter
+        PagerSnapHelper().attachToRecyclerView(enRv)
+        container.addView(enRv)
 
         SettingsUi.addSwitchRow(
             container,
@@ -435,6 +459,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         jpCarouselAdapter.updateSelection(prefs.japaneseKeyboard)
+        enCarouselAdapter.updateSelection(prefs.englishKeyboard)
         variantRow.isVisible = prefs.japaneseKeyboard == JapaneseKeyboardMode.GODAN
         variantSummary.text = getString(
             if (prefs.godanLayoutStyle == GodanLayoutStyle.ORIGINAL) {
@@ -629,12 +654,12 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    private inner class PreviewCarouselAdapter(
-        private val options: List<Pair<JapaneseKeyboardMode, String>>,
-        private var selected: JapaneseKeyboardMode,
+    private inner class PreviewCarouselAdapter<T>(
+        private val options: List<Pair<T, String>>,
+        private var selected: T,
         private val cardWidthPx: Int,
-        private val onSelect: (JapaneseKeyboardMode) -> Unit,
-    ) : RecyclerView.Adapter<PreviewCarouselAdapter.Holder>() {
+        private val onSelect: (T) -> Unit,
+    ) : RecyclerView.Adapter<PreviewCarouselAdapter<T>.Holder>() {
 
         inner class Holder(
             val card: MaterialCardView,
@@ -643,7 +668,7 @@ class SettingsActivity : AppCompatActivity() {
             val previewContainer: FrameLayout,
         ) : RecyclerView.ViewHolder(card)
 
-        fun updateSelection(next: JapaneseKeyboardMode) {
+        fun updateSelection(next: T) {
             selected = next
             notifyDataSetChanged()
         }
@@ -740,20 +765,38 @@ class SettingsActivity : AppCompatActivity() {
 
             val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
             holder.previewContainer.removeAllViews()
-            val preview: View = if (mode == JapaneseKeyboardMode.GODAN) {
-                GodanKeyboardView(ctx).apply {
+            val preview: View = when (mode) {
+                JapaneseKeyboardMode.GODAN -> GodanKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     layoutStyle = prefs.godanLayoutStyle
                     inputAllowed = { false }
                 }
-            } else {
-                QwertyKeyboardView(ctx).apply {
+                JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
+                    setPalette(palette)
+                    setKeyboardFont(font)
+                    this.mode = FlickKeyboardMode.JAPANESE
+                    inputAllowed = { false }
+                }
+                JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     this.mode = QwertyMode.ROMAJI_JAPANESE
                     isEnabled = false
                 }
+                EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(ctx).apply {
+                    setPalette(palette)
+                    setKeyboardFont(font)
+                    this.mode = FlickKeyboardMode.ENGLISH
+                    inputAllowed = { false }
+                }
+                EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(ctx).apply {
+                    setPalette(palette)
+                    setKeyboardFont(font)
+                    this.mode = QwertyMode.ENGLISH
+                    isEnabled = false
+                }
+                else -> QwertyKeyboardView(ctx)
             }
             holder.previewContainer.addView(
                 preview,

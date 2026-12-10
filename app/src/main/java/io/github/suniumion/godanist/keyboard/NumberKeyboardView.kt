@@ -72,6 +72,8 @@ class NumberKeyboardView @JvmOverloads constructor(
     var onInteraction: () -> Unit = {}
     var onKeyTouchFeedback: () -> Unit = {}
     var onStepFeedback: () -> Unit = {}
+    var onLongPressLeftHanded: () -> Unit = {}
+    var onLongPressRightHanded: () -> Unit = {}
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
     private var customTypeface: Typeface? = null
@@ -211,6 +213,12 @@ class NumberKeyboardView @JvmOverloads constructor(
                     onInteraction()
                     onKeyTouchFeedback()
                     onCommand(NumberCommand.ENTER)
+                }
+                setOnLongClickListener {
+                    onInteraction()
+                    onStepFeedback()
+                    onLongPressRightHanded()
+                    true
                 }
             }
             NumberCommand.SPACE -> TextView(context).apply {

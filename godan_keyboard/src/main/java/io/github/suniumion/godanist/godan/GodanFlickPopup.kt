@@ -15,7 +15,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 
-internal class GodanFlickPopup(private val anchorRoot: View) {
+class GodanFlickPopup(private val anchorRoot: View) {
     private val context: Context = anchorRoot.context
     private var iconInkColor: Int = 0xFF000000.toInt()
     private var activeArrowCommand: GodanCommand? = null

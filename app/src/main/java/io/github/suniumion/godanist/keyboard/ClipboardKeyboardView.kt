@@ -49,6 +49,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
     var onInteraction: () -> Unit = {}
     var onKeyTouchFeedback: () -> Unit = {}
     var onStepFeedback: () -> Unit = {}
+    var onLongPressRightHanded: () -> Unit = {}
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light
     private var customTypeface: Typeface? = null
@@ -196,6 +197,12 @@ class ClipboardKeyboardView @JvmOverloads constructor(
                 onInteraction()
                 onKeyTouchFeedback()
                 onEnter()
+            }
+            setOnLongClickListener {
+                onInteraction()
+                onStepFeedback()
+                onLongPressRightHanded()
+                true
             }
         }
         bottomBar.addView(

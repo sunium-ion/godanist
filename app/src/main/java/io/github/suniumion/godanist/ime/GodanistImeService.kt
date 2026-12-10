@@ -43,6 +43,9 @@ import io.github.suniumion.godanist.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.keyboard.ClipboardKeyboardView
 import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
+import io.github.suniumion.godanist.keyboard.FlickCommand
+import io.github.suniumion.godanist.keyboard.FlickKeyboardMode
+import io.github.suniumion.godanist.keyboard.FlickKeyboardView
 import io.github.suniumion.godanist.keyboard.NumberCommand
 import io.github.suniumion.godanist.keyboard.NumberKeyboardView
 import io.github.suniumion.godanist.keyboard.NumberPadMode
@@ -56,6 +59,7 @@ import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
+import io.github.suniumion.godanist.settings.EnglishKeyboardMode
 import io.github.suniumion.godanist.settings.JapaneseKeyboardMode
 import io.github.suniumion.godanist.settings.OneHandedMode
 import io.github.suniumion.godanist.settings.PreferencesRepository
@@ -74,6 +78,8 @@ class GodanistImeService : InputMethodService(),
 
     private enum class ActiveLayer {
         GODAN,
+        FLICK_JP,
+        FLICK_EN,
         QWERTY_EN,
         QWERTY_ROMAJI,
         SYMBOLS,
@@ -92,6 +98,7 @@ class GodanistImeService : InputMethodService(),
     private lateinit var candidateBar: CandidateBarView
     private lateinit var keyboardContainer: FrameLayout
     private lateinit var godanView: GodanKeyboardView
+    private lateinit var flickView: FlickKeyboardView
     private lateinit var qwertyView: QwertyKeyboardView
     private lateinit var symbolView: SymbolKeyboardView
     private lateinit var clipboardView: ClipboardKeyboardView
@@ -108,6 +115,7 @@ class GodanistImeService : InputMethodService(),
     private val mainHandler = Handler(Looper.getMainLooper())
     private var deleteRepeatRunnable: Runnable? = null
     private var lastHapticMs: Long = 0L
+    private var lastActionWasEnglish12KeyChar: Boolean = false
     private var inlineResponseGeneration: Int = 0
     private var pendingInlineViews: List<View> = emptyList()
 
@@ -211,6 +219,36 @@ class GodanistImeService : InputMethodService(),
             onDeleteRepeat = { active -> setDeleteRepeat(active) }
             onSlotTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
+            onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
+            onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
+        }
+
+        flickView = FlickKeyboardView(this).apply {
+            onLiteral = { literal ->
+                if (activeLayer == ActiveLayer.FLICK_JP) {
+                    lastActionWasEnglish12KeyChar = false
+                    mozc.sendLiteralInJapaneseMode(literal, precedingTextIfStartingComposition())
+                } else {
+                    val ch = literal.firstOrNull()
+                    if (ch != null && !ch.isLetter() && ch != '\'' && prefs.learningEnabled && !isIncognitoEditor(currentInputEditorInfo)) {
+                        val completed = currentEnglishTrailingWord()
+                        if (completed.length >= 2) {
+                            englishPredictor.recordUsage(completed)
+                        }
+                    }
+                    commitLiteralText(literal)
+                    lastActionWasEnglish12KeyChar = literal.length == 1 && literal[0].isLetter()
+                    if (activeLayer == ActiveLayer.FLICK_EN) {
+                        updateEnglishPredictions()
+                    }
+                }
+            }
+            onCommand = { cmd -> handleFlickCommand(cmd) }
+            onDeleteRepeat = { active -> setDeleteRepeat(active) }
+            onKeyTouchFeedback = { performKeyFeedback() }
+            onStepFeedback = { performStepFeedback() }
+            onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
+            onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
         }
 
         qwertyView = QwertyKeyboardView(this).apply {
@@ -242,6 +280,8 @@ class GodanistImeService : InputMethodService(),
             onCommand = { cmd -> handleQwertyCommand(cmd) }
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
+            onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
+            onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
         }
 
         symbolView = SymbolKeyboardView(this).apply {
@@ -269,6 +309,7 @@ class GodanistImeService : InputMethodService(),
             onEnter = { handleSymbolCommand(SymbolCommand.ENTER) }
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
+            onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
         }
 
         numberView = NumberKeyboardView(this).apply {
@@ -276,9 +317,12 @@ class GodanistImeService : InputMethodService(),
             onCommand = { cmd -> handleNumberCommand(cmd) }
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
+            onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
+            onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
         }
 
         keyboardContainer.addView(godanView, matchParentParams())
+        keyboardContainer.addView(flickView, matchParentParams())
         keyboardContainer.addView(qwertyView, matchParentParams())
         keyboardContainer.addView(symbolView, matchParentParams())
         keyboardContainer.addView(clipboardView, matchParentParams())
@@ -341,6 +385,7 @@ class GodanistImeService : InputMethodService(),
         isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
         val enterAction = EnterAction.fromEditorInfo(info)
         if (::godanView.isInitialized) godanView.enterAction = enterAction
+        if (::flickView.isInitialized) flickView.enterAction = enterAction
         if (::qwertyView.isInitialized) qwertyView.enterAction = enterAction
         if (::symbolView.isInitialized) symbolView.enterAction = enterAction
         if (::clipboardView.isInitialized) clipboardView.enterAction = enterAction
@@ -376,6 +421,7 @@ class GodanistImeService : InputMethodService(),
         mozc.syncData()
         editorSync.clearComposingFlag()
         if (::godanView.isInitialized) godanView.hasComposingText = false
+        if (::flickView.isInitialized) flickView.hasComposingText = false
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(emptyList())
@@ -537,7 +583,7 @@ class GodanistImeService : InputMethodService(),
                     } else if (::candidateBar.isInitialized) {
                         candidateBar.submitCandidates(emptyList())
                     }
-                } else if (activeLayer == ActiveLayer.QWERTY_EN) {
+                } else if (isEnglishTextLayer()) {
                     updateEnglishPredictions()
                 }
             }
@@ -546,7 +592,10 @@ class GodanistImeService : InputMethodService(),
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         applyAllPreferences()
-        if (key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && isJapaneseMode && activeLayer != ActiveLayer.SYMBOLS) {
+        if ((key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && isJapaneseMode ||
+                key == PreferencesRepository.KEY_ENGLISH_KEYBOARD && !isJapaneseMode) &&
+            activeLayer != ActiveLayer.SYMBOLS
+        ) {
             finishAndResetComposition()
             syncLayerWithLanguageMode()
         }
@@ -670,7 +719,177 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
+            QwertyCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
+            QwertyCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
             QwertyCommand.SHIFT -> Unit
+        }
+    }
+
+    private fun handleFlickCommand(cmd: FlickCommand) {
+        if (cmd != FlickCommand.CASE_TOGGLE) {
+            lastActionWasEnglish12KeyChar = false
+        }
+        when (cmd) {
+            FlickCommand.UNDO -> mozc.sendUndo()
+            FlickCommand.BACKSPACE -> {
+                if (activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+                } else {
+                    performEditorBackspace()
+                }
+            }
+            FlickCommand.CURSOR_LEFT -> {
+                if (activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
+                } else {
+                    moveEditorCursor(-1)
+                }
+            }
+            FlickCommand.CURSOR_RIGHT -> {
+                if (activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.VIRTUAL_RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
+                } else {
+                    moveEditorCursor(+1)
+                }
+            }
+            FlickCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
+            FlickCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            FlickCommand.SYMBOL_LAYER -> {
+                layerBeforeSymbols = activeLayer
+                activeLayer = ActiveLayer.SYMBOLS
+                updateActiveLayerViews()
+            }
+            FlickCommand.MODE_SWITCH -> toggleLanguageMode()
+            FlickCommand.SPACE -> {
+                if (activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
+                } else {
+                    if (activeLayer == ActiveLayer.FLICK_EN &&
+                        prefs.learningEnabled &&
+                        !isIncognitoEditor(currentInputEditorInfo)
+                    ) {
+                        val completed = currentEnglishTrailingWord()
+                        if (completed.length >= 2) {
+                            englishPredictor.recordUsage(completed)
+                        }
+                    }
+                    commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
+                    if (activeLayer == ActiveLayer.FLICK_EN) {
+                        candidateBar.submitCandidates(emptyList())
+                    }
+                }
+            }
+            FlickCommand.ENTER -> {
+                if (activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor) {
+                    mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
+                } else {
+                    performEditorEnter()
+                }
+            }
+            FlickCommand.KANA_MOD_CYCLE -> applyKanaModifier(0)
+            FlickCommand.KANA_MOD_DAKUTEN -> applyKanaModifier(1)
+            FlickCommand.KANA_MOD_HANDAKUTEN -> applyKanaModifier(2)
+            FlickCommand.KANA_MOD_SMALL -> applyKanaModifier(3)
+            FlickCommand.CASE_TOGGLE -> {
+                val ic = currentInputConnection
+                val prev = if (lastActionWasEnglish12KeyChar) {
+                    ic?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull()
+                } else {
+                    null
+                }
+                if (prev != null && (prev in 'a'..'z' || prev in 'A'..'Z')) {
+                    val toggled = if (prev.isLowerCase()) prev.uppercaseChar() else prev.lowercaseChar()
+                    ic?.deleteSurroundingText(1, 0)
+                    commitLiteralText(toggled.toString())
+                    updateEnglishPredictions()
+                } else {
+                    flickView.cycleShiftFromCaseToggle()
+                }
+            }
+        }
+    }
+
+    private fun toggleOneHandedMode(target: OneHandedMode) {
+        prefs.oneHandedMode = if (prefs.oneHandedMode == target) OneHandedMode.OFF else target
+    }
+
+    private fun applyKanaModifier(kind: Int) {
+        val lastChar = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
+        val nextChar = transformKanaChar(lastChar, kind) ?: return
+        if (nextChar == lastChar) return
+        if (editorSync.hasPreeditInEditor) {
+            mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+            mozc.sendLiteralInJapaneseMode(nextChar.toString(), precedingTextIfStartingComposition())
+        } else {
+            currentInputConnection?.deleteSurroundingText(1, 0)
+            commitLiteralText(nextChar.toString())
+        }
+    }
+
+    private fun transformKanaChar(ch: Char, kind: Int): Char? {
+        val cycleMap = mapOf(
+            'あ' to 'ぁ', 'ぁ' to 'あ',
+            'い' to 'ぃ', 'ぃ' to 'い',
+            'う' to 'ぅ', 'ぅ' to 'ゔ', 'ゔ' to 'う',
+            'え' to 'ぇ', 'ぇ' to 'え',
+            'お' to 'ぉ', 'ぉ' to 'お',
+            'か' to 'が', 'が' to 'か',
+            'き' to 'ぎ', 'ぎ' to 'き',
+            'く' to 'ぐ', 'ぐ' to 'く',
+            'け' to 'げ', 'げ' to 'け',
+            'こ' to 'ご', 'ご' to 'こ',
+            'さ' to 'ざ', 'ざ' to 'さ',
+            'し' to 'じ', 'じ' to 'し',
+            'す' to 'ず', 'ず' to 'す',
+            'せ' to 'ぜ', 'ぜ' to 'せ',
+            'そ' to 'ぞ', 'ぞ' to 'そ',
+            'た' to 'だ', 'だ' to 'た',
+            'ち' to 'ぢ', 'ぢ' to 'ち',
+            'つ' to 'っ', 'っ' to 'づ', 'づ' to 'つ',
+            'て' to 'で', 'で' to 'て',
+            'と' to 'ど', 'ど' to 'と',
+            'は' to 'ば', 'ば' to 'ぱ', 'ぱ' to 'は',
+            'ひ' to 'び', 'び' to 'ぴ', 'ぴ' to 'ひ',
+            'ふ' to 'ぶ', 'ぶ' to 'ぷ', 'ぷ' to 'ふ',
+            'へ' to 'べ', 'べ' to 'ぺ', 'ぺ' to 'へ',
+            'ほ' to 'ぼ', 'ぼ' to 'ぽ', 'ぽ' to 'ほ',
+            'や' to 'ゃ', 'ゃ' to 'や',
+            'ゆ' to 'ゅ', 'ゅ' to 'ゆ',
+            'よ' to 'ょ', 'ょ' to 'よ',
+            'わ' to 'ゎ', 'ゎ' to 'わ',
+            'ゝ' to 'ゞ', 'ゞ' to 'ゝ',
+            'ヽ' to 'ヾ', 'ヾ' to 'ヽ',
+        )
+        if (kind == 0) return cycleMap[ch]
+        val dakuten = mapOf(
+            'う' to 'ゔ', 'ゔ' to 'う',
+            'か' to 'が', 'が' to 'か', 'き' to 'ぎ', 'ぎ' to 'き', 'く' to 'ぐ', 'ぐ' to 'く', 'け' to 'げ', 'げ' to 'け', 'こ' to 'ご', 'ご' to 'こ',
+            'さ' to 'ざ', 'ざ' to 'さ', 'し' to 'じ', 'じ' to 'し', 'す' to 'ず', 'ず' to 'す', 'せ' to 'ぜ', 'ぜ' to 'せ', 'そ' to 'ぞ', 'ぞ' to 'そ',
+            'た' to 'だ', 'だ' to 'た', 'ち' to 'ぢ', 'ぢ' to 'ち', 'つ' to 'づ', 'づ' to 'つ', 'て' to 'で', 'で' to 'て', 'と' to 'ど', 'ど' to 'と',
+            'は' to 'ば', 'ば' to 'ば', 'ぱ' to 'ば',
+            'ひ' to 'び', 'び' to 'び', 'ぴ' to 'び',
+            'ふ' to 'ぶ', 'ぶ' to 'ぶ', 'ぷ' to 'ぶ',
+            'へ' to 'べ', 'べ' to 'べ', 'ぺ' to 'べ',
+            'ほ' to 'ぼ', 'ぼ' to 'ぼ', 'ぽ' to 'ぼ',
+        )
+        val handakuten = mapOf(
+            'は' to 'ぱ', 'ば' to 'ぱ', 'ぱ' to 'は',
+            'ひ' to 'ぴ', 'び' to 'ぴ', 'ぴ' to 'ひ',
+            'ふ' to 'ぷ', 'ぶ' to 'ぷ', 'ぷ' to 'ふ',
+            'へ' to 'ぺ', 'べ' to 'ぺ', 'ぺ' to 'へ',
+            'ほ' to 'ぽ', 'ぼ' to 'ぽ', 'ぽ' to 'ほ',
+        )
+        val small = mapOf(
+            'あ' to 'ぁ', 'ぁ' to 'あ', 'い' to 'ぃ', 'ぃ' to 'い', 'う' to 'ぅ', 'ぅ' to 'う', 'え' to 'ぇ', 'ぇ' to 'え', 'お' to 'ぉ', 'ぉ' to 'お',
+            'つ' to 'っ', 'っ' to 'つ', 'づ' to 'っ',
+            'や' to 'ゃ', 'ゃ' to 'や', 'ゆ' to 'ゅ', 'ゅ' to 'ゆ', 'よ' to 'ょ', 'ょ' to 'よ',
+            'わ' to 'ゎ', 'ゎ' to 'わ',
+        )
+        return when (kind) {
+            1 -> dakuten[ch]
+            2 -> handakuten[ch]
+            3 -> small[ch]
+            else -> null
         }
     }
 
@@ -724,6 +943,9 @@ class GodanistImeService : InputMethodService(),
 
         if (::godanView.isInitialized) {
             godanView.hasComposingText = snapshot.hasPreedit
+        }
+        if (::flickView.isInitialized) {
+            flickView.hasComposingText = snapshot.hasPreedit
         }
         if (::qwertyView.isInitialized) {
             qwertyView.hasComposingText = snapshot.hasPreedit
@@ -844,6 +1066,7 @@ class GodanistImeService : InputMethodService(),
             ic.endBatchEdit()
         }
         if (::godanView.isInitialized) godanView.hasComposingText = false
+        if (::flickView.isInitialized) flickView.hasComposingText = false
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
     }
@@ -860,7 +1083,7 @@ class GodanistImeService : InputMethodService(),
         }
         ic.deleteSurroundingText(1, 0)
         editorSync.recordLiteralBackspace(1)
-        if (activeLayer == ActiveLayer.QWERTY_EN) {
+        if (isEnglishTextLayer()) {
             updateEnglishPredictions()
         }
     }
@@ -894,9 +1117,13 @@ class GodanistImeService : InputMethodService(),
             mozc.resetContext()
         }
         if (::godanView.isInitialized) godanView.hasComposingText = false
+        if (::flickView.isInitialized) flickView.hasComposingText = false
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
     }
+
+    private fun isEnglishTextLayer(): Boolean =
+        activeLayer == ActiveLayer.QWERTY_EN || activeLayer == ActiveLayer.FLICK_EN
 
     private fun toggleLanguageMode() {
         resetCommitHistoryChain()
@@ -908,19 +1135,23 @@ class GodanistImeService : InputMethodService(),
     private fun syncLayerWithLanguageMode() {
         if (isJapaneseMode) {
             val jpMode = prefs.japaneseKeyboard
-            activeLayer = if (jpMode == JapaneseKeyboardMode.ROMAJI_QWERTY) {
-                ActiveLayer.QWERTY_ROMAJI
-            } else {
-                ActiveLayer.GODAN
+            activeLayer = when (jpMode) {
+                JapaneseKeyboardMode.GODAN -> ActiveLayer.GODAN
+                JapaneseKeyboardMode.JAPANESE_FLICK -> ActiveLayer.FLICK_JP
+                JapaneseKeyboardMode.ROMAJI_QWERTY -> ActiveLayer.QWERTY_ROMAJI
             }
-            val table = if (jpMode == JapaneseKeyboardMode.ROMAJI_QWERTY) {
-                SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA
-            } else {
-                SpecialRomanjiTable.GODAN_TO_HIRAGANA
+            val table = when (jpMode) {
+                JapaneseKeyboardMode.GODAN -> SpecialRomanjiTable.GODAN_TO_HIRAGANA
+                JapaneseKeyboardMode.JAPANESE_FLICK -> SpecialRomanjiTable.TWELVE_KEYS_TO_HIRAGANA
+                JapaneseKeyboardMode.ROMAJI_QWERTY -> SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA
             }
             mozc.setInputMode(table, CompositionMode.HIRAGANA)
         } else {
-            activeLayer = ActiveLayer.QWERTY_EN
+            activeLayer = if (prefs.englishKeyboard == EnglishKeyboardMode.FLICK_12KEY) {
+                ActiveLayer.FLICK_EN
+            } else {
+                ActiveLayer.QWERTY_EN
+            }
             mozc.setInputMode(SpecialRomanjiTable.DEFAULT_TABLE, CompositionMode.HALF_ASCII)
         }
         if (::godanView.isInitialized) {
@@ -930,12 +1161,17 @@ class GodanistImeService : InputMethodService(),
 
     private fun updateActiveLayerViews() {
         godanView.isVisible = activeLayer == ActiveLayer.GODAN
+        flickView.isVisible = activeLayer == ActiveLayer.FLICK_JP || activeLayer == ActiveLayer.FLICK_EN
         qwertyView.isVisible = activeLayer == ActiveLayer.QWERTY_EN || activeLayer == ActiveLayer.QWERTY_ROMAJI
         symbolView.isVisible = activeLayer == ActiveLayer.SYMBOLS
         clipboardView.isVisible = activeLayer == ActiveLayer.CLIPBOARD
         numberView.isVisible = activeLayer == ActiveLayer.NUMBER
 
-        if (activeLayer == ActiveLayer.QWERTY_EN) {
+        if (activeLayer == ActiveLayer.FLICK_JP) {
+            flickView.mode = FlickKeyboardMode.JAPANESE
+        } else if (activeLayer == ActiveLayer.FLICK_EN) {
+            flickView.mode = FlickKeyboardMode.ENGLISH
+        } else if (activeLayer == ActiveLayer.QWERTY_EN) {
             qwertyView.mode = QwertyMode.ENGLISH
         } else if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
             qwertyView.mode = QwertyMode.ROMAJI_JAPANESE
@@ -968,11 +1204,19 @@ class GodanistImeService : InputMethodService(),
         godanView.showKeyBorders = prefs.showKeyBorders
         godanView.flickSensitivityValue = prefs.flickSensitivity
 
+        flickView.setPalette(palette)
+        flickView.setKeyboardFont(font)
+        flickView.showPopup = prefs.showPopup
+        flickView.showFlickGuide = prefs.showFlickGuide
+        flickView.showKeyBorders = prefs.showKeyBorders
+        flickView.flickSensitivityValue = prefs.flickSensitivity
+
         qwertyView.setPalette(palette)
         qwertyView.setKeyboardFont(font)
         qwertyView.showPopup = prefs.showPopup
         qwertyView.showNumberRow = prefs.showQwertyNumberRow
         qwertyView.showKeyBorders = prefs.showKeyBorders
+        qwertyView.flickSensitivityValue = prefs.flickSensitivity
 
         symbolView.setPalette(palette)
         symbolView.setKeyboardFont(font)
@@ -1033,7 +1277,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun keyboardHeightPx(): Int {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val baseDp = if (isLandscape) 176 else 242
+        val baseDp = if (isLandscape) 176 else 250
         return dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
     }
 
@@ -1053,7 +1297,7 @@ class GodanistImeService : InputMethodService(),
         if (!active) return
         val runnable = object : Runnable {
             override fun run() {
-                if (activeLayer == ActiveLayer.GODAN && editorSync.hasPreeditInEditor) {
+                if ((activeLayer == ActiveLayer.GODAN || activeLayer == ActiveLayer.FLICK_JP) && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
                 } else {
                     performEditorBackspace()
@@ -1149,7 +1393,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun updateEnglishPredictions() {
         if (!::candidateBar.isInitialized || !::englishPredictor.isInitialized) return
-        if (activeLayer != ActiveLayer.QWERTY_EN || isIncognitoEditor(currentInputEditorInfo)) {
+        if (!isEnglishTextLayer() || isIncognitoEditor(currentInputEditorInfo)) {
             candidateBar.submitCandidates(emptyList())
             return
         }

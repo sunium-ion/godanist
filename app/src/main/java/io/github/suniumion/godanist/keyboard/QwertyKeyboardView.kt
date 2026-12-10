@@ -21,6 +21,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.godan.GodanCommand
+import io.github.suniumion.godanist.godan.GodanFlickPopup
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
@@ -42,6 +44,8 @@ enum class QwertyCommand {
     SHOW_IME_PICKER,
     CURSOR_LEFT,
     CURSOR_RIGHT,
+    CURSOR_UP,
+    CURSOR_DOWN,
 }
 
 class QwertyKeyboardView @JvmOverloads constructor(
@@ -99,11 +103,14 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
 
     var longPressTimeoutMs: Long = 340L
+    var flickSensitivityValue: Int = 72
     var onChar: (Char) -> Unit = {}
     var onCommand: (QwertyCommand) -> Unit = {}
     var onInteraction: () -> Unit = {}
     var onKeyTouchFeedback: () -> Unit = {}
     var onStepFeedback: () -> Unit = {}
+    var onLongPressLeftHanded: () -> Unit = {}
+    var onLongPressRightHanded: () -> Unit = {}
 
     private enum class ShiftState { OFF, ONCE, CAPS }
 
@@ -145,6 +152,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var inDeleteSlide: Boolean = false
     private var lastDeleteSlideX: Float = 0f
     private var deleteRepeatStarted: Boolean = false
+    private var cursorRepeatStarted: Boolean = false
+    private var oneHandedLongPressTriggered: Boolean = false
+    private var activeArrowCommand: QwertyCommand? = null
+    private val arrowPopup by lazy(LazyThreadSafetyMode.NONE) { GodanFlickPopup(this) }
     private var upFlickDigitFired: Boolean = false
     private var inAccentPicker: Boolean = false
     private var accentVariants: List<Char> = emptyList()
@@ -455,6 +466,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
         inDeleteSlide = false
         lastDeleteSlideX = x
         deleteRepeatStarted = false
+        cursorRepeatStarted = false
+        oneHandedLongPressTriggered = false
+        activeArrowCommand = null
         upFlickDigitFired = false
         inAccentPicker = false
         accentVariants = emptyList()
@@ -467,6 +481,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
         val cmd = (hit.spec.action as? KeyAction.CmdKey)?.command
         if (cmd == QwertyCommand.BACKSPACE) {
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
+        } else if (cmd == QwertyCommand.CURSOR_LEFT || cmd == QwertyCommand.CURSOR_RIGHT) {
+            activeArrowCommand = cmd
+            showArrowPopup(hit, cmd)
+            mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
+        } else if (cmd == QwertyCommand.MODE_SWITCH || cmd == QwertyCommand.ENTER) {
+            mainHandler.postDelayed(oneHandedLongPressRunnable, (longPressTimeoutMs + 100L).coerceAtLeast(380L))
         } else if (hit.spec.action is KeyAction.CharKey) {
             showKeyPopup(hit)
             if (mode == QwertyMode.ENGLISH &&
@@ -536,6 +556,31 @@ class QwertyKeyboardView @JvmOverloads constructor(
             return
         }
 
+        if (cmd == QwertyCommand.CURSOR_LEFT || cmd == QwertyCommand.CURSOR_RIGHT) {
+            val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
+            val threshold = dp(24f) * scale
+            val resolved = if (kotlin.math.hypot(dx, dy) < threshold) {
+                cmd
+            } else if (abs(dx) >= abs(dy)) {
+                if (dx < 0f) QwertyCommand.CURSOR_LEFT else QwertyCommand.CURSOR_RIGHT
+            } else {
+                if (dy < 0f) QwertyCommand.CURSOR_UP else QwertyCommand.CURSOR_DOWN
+            }
+            if (resolved != activeArrowCommand) {
+                activeArrowCommand = resolved
+                showArrowPopup(kv, resolved)
+                onStepFeedback()
+            }
+            return
+        }
+
+        if (cmd == QwertyCommand.MODE_SWITCH || cmd == QwertyCommand.ENTER) {
+            if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
+                mainHandler.removeCallbacks(oneHandedLongPressRunnable)
+            }
+            return
+        }
+
         val charKey = kv.spec.action as? KeyAction.CharKey ?: return
         if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
             mainHandler.removeCallbacks(longPressAccentRunnable)
@@ -561,7 +606,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     private fun finishTracking() {
-        val shouldCommit = !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted
+        val shouldCommit = !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted && !oneHandedLongPressTriggered
         if (shouldCommit) {
             commitActiveKey()
         } else {
@@ -576,6 +621,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
         val pickedAccent = if (inAccentPicker) accentVariants.getOrNull(accentSelectedIndex) else null
         val wasUpFlickDigit = upFlickDigitFired
+        val resolvedArrow = activeArrowCommand
         clearActiveState()
         when (val action = kv.spec.action) {
             is KeyAction.CharKey -> {
@@ -601,6 +647,8 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     }
                     lastShiftTapTime = now
                     invalidateKeys()
+                } else if (action.command == QwertyCommand.CURSOR_LEFT || action.command == QwertyCommand.CURSOR_RIGHT) {
+                    onCommand(resolvedArrow ?: action.command)
                 } else {
                     onCommand(action.command)
                 }
@@ -612,9 +660,65 @@ class QwertyKeyboardView @JvmOverloads constructor(
         clearActiveState()
     }
 
+    private val cursorRepeatRunnable = object : Runnable {
+        override fun run() {
+            val kv = activeKeyView ?: return
+            val cmd = activeArrowCommand ?: (kv.spec.action as? KeyAction.CmdKey)?.command ?: return
+            if (cmd != QwertyCommand.CURSOR_LEFT &&
+                cmd != QwertyCommand.CURSOR_RIGHT &&
+                cmd != QwertyCommand.CURSOR_UP &&
+                cmd != QwertyCommand.CURSOR_DOWN
+            ) return
+            cursorRepeatStarted = true
+            arrowPopup.dismiss()
+            onCommand(cmd)
+            onStepFeedback()
+            mainHandler.postDelayed(this, 80L)
+        }
+    }
+
+    private val oneHandedLongPressRunnable = Runnable {
+        val kv = activeKeyView ?: return@Runnable
+        val cmd = (kv.spec.action as? KeyAction.CmdKey)?.command ?: return@Runnable
+        when (cmd) {
+            QwertyCommand.MODE_SWITCH -> {
+                oneHandedLongPressTriggered = true
+                onStepFeedback()
+                onLongPressLeftHanded()
+            }
+            QwertyCommand.ENTER -> {
+                oneHandedLongPressTriggered = true
+                onStepFeedback()
+                onLongPressRightHanded()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun showArrowPopup(anchor: View, cmd: QwertyCommand) {
+        if (!showPopup || !anchor.isAttachedToWindow || !isAttachedToWindow) return
+        val godanCmd = when (cmd) {
+            QwertyCommand.CURSOR_LEFT -> GodanCommand.CURSOR_LEFT
+            QwertyCommand.CURSOR_RIGHT -> GodanCommand.CURSOR_RIGHT
+            QwertyCommand.CURSOR_UP -> GodanCommand.CURSOR_UP
+            QwertyCommand.CURSOR_DOWN -> GodanCommand.CURSOR_DOWN
+            else -> return
+        }
+        arrowPopup.updateStyle(
+            surfaceColor = palette.popupSurface,
+            textColor = palette.text,
+            accentColor = palette.accent,
+            typeface = customTypeface,
+        )
+        arrowPopup.showArrow(anchor, godanCmd)
+    }
+
     private fun clearActiveState() {
         mainHandler.removeCallbacks(deleteRepeatRunnable)
         mainHandler.removeCallbacks(longPressAccentRunnable)
+        mainHandler.removeCallbacks(cursorRepeatRunnable)
+        mainHandler.removeCallbacks(oneHandedLongPressRunnable)
+        arrowPopup.dismiss()
         activeKeyView?.let {
             it.isKeyPressed = false
             it.invalidate()
@@ -624,6 +728,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
         inSpaceDrag = false
         inDeleteSlide = false
         deleteRepeatStarted = false
+        cursorRepeatStarted = false
+        oneHandedLongPressTriggered = false
+        activeArrowCommand = null
         upFlickDigitFired = false
         inAccentPicker = false
         accentVariants = emptyList()

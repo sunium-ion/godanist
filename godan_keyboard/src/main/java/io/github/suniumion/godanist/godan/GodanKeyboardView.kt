@@ -84,6 +84,8 @@ class GodanKeyboardView @JvmOverloads constructor(
     var onInteraction: () -> Unit = {}
     var onSlotTouchFeedback: (GodanKeySpec) -> Unit = {}
     var onStepFeedback: () -> Unit = {}
+    var onLongPressLeftHanded: () -> Unit = {}
+    var onLongPressRightHanded: () -> Unit = {}
 
     private val keys: List<GodanKeySpec> = GodanDefaultLayout.keys
     private val keyViews: List<GodanKeyView> = keys.map { GodanKeyView(context, it) }
@@ -112,6 +114,28 @@ class GodanKeyboardView @JvmOverloads constructor(
     private var lastDeleteSlideX: Float = 0f
     private var deleteRepeatStarted: Boolean = false
     private var cursorRepeatStarted: Boolean = false
+    private var oneHandedLongPressTriggered: Boolean = false
+
+    private val oneHandedLongPressRunnable = Runnable {
+        val current = activeKey ?: return@Runnable
+        if (!inputAllowed() || activeDirection != GodanDirection.CENTER) return@Runnable
+        val cmd = (current.spec.center.action as? GodanSlotAction.Command)?.command ?: return@Runnable
+        when (cmd) {
+            GodanCommand.MODE_SWITCH -> {
+                oneHandedLongPressTriggered = true
+                popup.dismiss()
+                onStepFeedback()
+                onLongPressLeftHanded()
+            }
+            GodanCommand.ENTER -> {
+                oneHandedLongPressTriggered = true
+                popup.dismiss()
+                onStepFeedback()
+                onLongPressRightHanded()
+            }
+            else -> Unit
+        }
+    }
 
     private val deleteRepeatRunnable = Runnable {
         val current = activeKey ?: return@Runnable
@@ -310,6 +334,7 @@ class GodanKeyboardView @JvmOverloads constructor(
         lastDeleteSlideX = x
         deleteRepeatStarted = false
         cursorRepeatStarted = false
+        oneHandedLongPressTriggered = false
 
         hitKey.isKeyPressed = true
         hitKey.activeDirection = GodanDirection.CENTER
@@ -321,6 +346,8 @@ class GodanKeyboardView @JvmOverloads constructor(
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
         } else if (isCursorKey(hitKey.spec)) {
             mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
+        } else if (cmd == GodanCommand.MODE_SWITCH || cmd == GodanCommand.ENTER) {
+            mainHandler.postDelayed(oneHandedLongPressRunnable, (longPressTimeoutMs + 120L).coerceAtLeast(380L))
         }
     }
 
@@ -456,7 +483,7 @@ class GodanKeyboardView @JvmOverloads constructor(
     }
 
     private fun finishActivePointer() {
-        val shouldCommit = !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted
+        val shouldCommit = !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted && !oneHandedLongPressTriggered
         if (shouldCommit) {
             commitActiveKey()
         } else {
@@ -499,6 +526,8 @@ class GodanKeyboardView @JvmOverloads constructor(
     private fun clearActiveKeyState() {
         mainHandler.removeCallbacks(deleteRepeatRunnable)
         mainHandler.removeCallbacks(cursorRepeatRunnable)
+        mainHandler.removeCallbacks(oneHandedLongPressRunnable)
+        oneHandedLongPressTriggered = false
         if (deleteRepeatStarted) {
             deleteRepeatStarted = false
             onDeleteRepeat(false)
