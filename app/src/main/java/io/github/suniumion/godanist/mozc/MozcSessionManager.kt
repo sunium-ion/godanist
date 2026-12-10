@@ -30,6 +30,7 @@ data class MozcCandidateItem(
     val value: String,
     val description: String = "",
     val isSyntheticNwp: Boolean = false,
+    val isEnglishPrediction: Boolean = false,
     val learnedHistoryKey: String? = null,
 )
 

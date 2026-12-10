@@ -42,6 +42,7 @@ import io.github.suniumion.godanist.godan.GodanCommand
 import io.github.suniumion.godanist.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.keyboard.ClipboardKeyboardView
+import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
 import io.github.suniumion.godanist.keyboard.NumberCommand
 import io.github.suniumion.godanist.keyboard.NumberKeyboardView
 import io.github.suniumion.godanist.keyboard.NumberPadMode
@@ -84,6 +85,7 @@ class GodanistImeService : InputMethodService(),
     private lateinit var mozc: MozcSessionManager
     private lateinit var nextWordHistory: NextWordHistoryStore
     private lateinit var clipboardStore: ClipboardHistoryStore
+    private lateinit var englishPredictor: EnglishWordPredictor
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var imeShell: LinearLayout
@@ -114,6 +116,7 @@ class GodanistImeService : InputMethodService(),
         prefs = PreferencesRepository(this)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
         nextWordHistory = NextWordHistoryStore.getInstance(this)
+        englishPredictor = EnglishWordPredictor.fromAssets(this)
         clipboardStore = ClipboardHistoryStore(
             getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
         ).apply {
@@ -145,10 +148,10 @@ class GodanistImeService : InputMethodService(),
         candidateBar = CandidateBarView(this).apply {
             onCandidateClick = { item ->
                 performKeyFeedback()
-                if (item.isSyntheticNwp) {
-                    commitSyntheticNwpCandidate(item.value)
-                } else {
-                    mozc.submitCandidate(item.id)
+                when {
+                    item.isEnglishPrediction -> commitEnglishPrediction(item.value)
+                    item.isSyntheticNwp -> commitSyntheticNwpCandidate(item.value)
+                    else -> mozc.submitCandidate(item.id)
                 }
             }
             onCandidateLongClick = { item ->
@@ -215,7 +218,21 @@ class GodanistImeService : InputMethodService(),
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
                     mozc.sendChar(ch, precedingTextIfStartingComposition())
                 } else {
+                    if (activeLayer == ActiveLayer.QWERTY_EN &&
+                        !ch.isLetter() &&
+                        ch != '\'' &&
+                        prefs.learningEnabled &&
+                        !isIncognitoEditor(currentInputEditorInfo)
+                    ) {
+                        val completed = currentEnglishTrailingWord()
+                        if (completed.length >= 2) {
+                            englishPredictor.recordUsage(completed)
+                        }
+                    }
                     commitLiteralText(ch.toString())
+                    if (activeLayer == ActiveLayer.QWERTY_EN) {
+                        updateEnglishPredictions()
+                    }
                 }
             }
             onCommand = { cmd -> handleQwertyCommand(cmd) }
@@ -516,6 +533,8 @@ class GodanistImeService : InputMethodService(),
                     } else if (::candidateBar.isInitialized) {
                         candidateBar.submitCandidates(emptyList())
                     }
+                } else if (activeLayer == ActiveLayer.QWERTY_EN) {
+                    updateEnglishPredictions()
                 }
             }
         }
@@ -614,6 +633,15 @@ class GodanistImeService : InputMethodService(),
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor) {
                     mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
                 } else {
+                    if (activeLayer == ActiveLayer.QWERTY_EN &&
+                        prefs.learningEnabled &&
+                        !isIncognitoEditor(currentInputEditorInfo)
+                    ) {
+                        val completed = currentEnglishTrailingWord()
+                        if (completed.length >= 2) {
+                            englishPredictor.recordUsage(completed)
+                        }
+                    }
                     commitLiteralText(if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " ")
                 }
             }
@@ -828,6 +856,9 @@ class GodanistImeService : InputMethodService(),
         }
         ic.deleteSurroundingText(1, 0)
         editorSync.recordLiteralBackspace(1)
+        if (activeLayer == ActiveLayer.QWERTY_EN) {
+            updateEnglishPredictions()
+        }
     }
 
     private fun performEditorEnter() {
@@ -1073,7 +1104,10 @@ class GodanistImeService : InputMethodService(),
             .setMessage(getString(R.string.candidate_delete_confirm, item.value))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val preceding = currentPrecedingText()
-                if (!item.isSyntheticNwp) {
+                if (item.isEnglishPrediction && item.learnedHistoryKey != null && ::englishPredictor.isInitialized) {
+                    englishPredictor.removeUsage(item.learnedHistoryKey)
+                    updateEnglishPredictions()
+                } else if (!item.isSyntheticNwp) {
                     mozc.deleteCandidateFromHistory(item.id)
                     if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
                         nextWordHistory.deleteValueForPreceding(preceding, item.value)
@@ -1094,6 +1128,77 @@ class GodanistImeService : InputMethodService(),
             win.attributes = attrs
         }
         dialog.show()
+    }
+
+    private fun currentEnglishTrailingWord(): String {
+        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        return EnglishWordPredictor.extractTrailingWord(before)
+    }
+
+    private fun shouldAppendSpaceAfterEnglishPrediction(info: EditorInfo?): Boolean {
+        if (info == null) return true
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI
+    }
+
+    private fun updateEnglishPredictions() {
+        if (!::candidateBar.isInitialized || !::englishPredictor.isInitialized) return
+        if (activeLayer != ActiveLayer.QWERTY_EN || isIncognitoEditor(currentInputEditorInfo)) {
+            candidateBar.submitCandidates(emptyList())
+            return
+        }
+        val ic = currentInputConnection ?: return
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (after.isNotEmpty() && after[0].isLetter()) {
+            candidateBar.submitCandidates(emptyList())
+            return
+        }
+        val prefix = currentEnglishTrailingWord()
+        if (prefix.isEmpty()) {
+            candidateBar.submitCandidates(emptyList())
+            return
+        }
+        val predictions = englishPredictor.predict(
+            prefix = prefix,
+            maxResults = 12,
+            useHistory = prefs.learningEnabled,
+        )
+        val items = predictions.mapIndexed { idx, pred ->
+            MozcCandidateItem(
+                id = -2000 - idx,
+                value = pred.word,
+                isEnglishPrediction = true,
+                learnedHistoryKey = if (pred.fromHistory) pred.word else null,
+            )
+        }
+        candidateBar.submitCandidates(items, focusedIndex = -1)
+    }
+
+    private fun commitEnglishPrediction(word: String) {
+        val ic = currentInputConnection ?: return
+        val prefix = currentEnglishTrailingWord()
+        val appendSpace = shouldAppendSpaceAfterEnglishPrediction(currentInputEditorInfo)
+        val output = if (appendSpace) "$word " else word
+
+        ic.beginBatchEdit()
+        try {
+            if (prefix.isNotEmpty()) {
+                ic.deleteSurroundingText(prefix.length, 0)
+                editorSync.recordLiteralBackspace(prefix.length)
+            }
+            ic.commitText(output, 1)
+            editorSync.recordLiteralCommit(output.length)
+        } finally {
+            ic.endBatchEdit()
+        }
+        if (prefs.learningEnabled && !isIncognitoEditor(currentInputEditorInfo)) {
+            englishPredictor.recordUsage(word)
+        }
+        if (::candidateBar.isInitialized) {
+            candidateBar.submitCandidates(emptyList())
+        }
     }
 
     private fun resetCommitHistoryChain() {
