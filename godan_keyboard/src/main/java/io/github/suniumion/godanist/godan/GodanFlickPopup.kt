@@ -1,29 +1,84 @@
 package io.github.suniumion.godanist.godan
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 
 internal class GodanFlickPopup(private val anchorRoot: View) {
     private val context: Context = anchorRoot.context
+    private var iconInkColor: Int = 0xFF000000.toInt()
+    private var activeArrowCommand: GodanCommand? = null
+
     private val labelView = TextView(context).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         includeFontPadding = false
     }
+
+    private val arrowIconView = object : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cmd = activeArrowCommand ?: return
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val r = minOf(width, height) * 0.25f
+            val stroke = dp(2.0f)
+            when (cmd) {
+                GodanCommand.CURSOR_LEFT ->
+                    KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, r, pointRight = false, iconInkColor, stroke, paint, path)
+                GodanCommand.CURSOR_RIGHT ->
+                    KeyboardKeyIcons.drawArrowHorizontal(canvas, cx, cy, r, pointRight = true, iconInkColor, stroke, paint, path)
+                GodanCommand.CURSOR_UP ->
+                    KeyboardKeyIcons.drawArrowVertical(canvas, cx, cy, r, pointDown = false, iconInkColor, stroke, paint, path)
+                GodanCommand.CURSOR_DOWN ->
+                    KeyboardKeyIcons.drawArrowVertical(canvas, cx, cy, r, pointDown = true, iconInkColor, stroke, paint, path)
+                else -> Unit
+            }
+        }
+    }.apply {
+        visibility = View.GONE
+    }
+
     private val backgroundDrawable = GradientDrawable().apply {
         cornerRadius = dp(18f)
         setStroke(dp(1f).toInt().coerceAtLeast(1), 0x1A000000)
     }
+
+    private val contentContainer = FrameLayout(context).apply {
+        background = backgroundDrawable
+        addView(
+            labelView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        addView(
+            arrowIconView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
     private val popupWindow = PopupWindow(
-        labelView,
+        contentContainer,
         dp(58f).toInt(),
         dp(48f).toInt(),
         false,
@@ -31,7 +86,6 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
         isTouchable = false
         isOutsideTouchable = false
         elevation = dp(8f)
-        labelView.background = backgroundDrawable
     }
 
     private val anchorLocation = IntArray(2)
@@ -43,6 +97,7 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
         accentColor: Int,
         typeface: Typeface?,
     ) {
+        iconInkColor = textColor
         backgroundDrawable.setColor(surfaceColor)
         backgroundDrawable.setStroke(
             dp(1f).toInt().coerceAtLeast(1),
@@ -50,6 +105,7 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
         )
         labelView.setTextColor(textColor)
         labelView.typeface = Typeface.create(typeface ?: Typeface.DEFAULT, Typeface.BOLD)
+        arrowIconView.invalidate()
     }
 
     fun show(anchorKey: View, text: String, isFlick: Boolean) {
@@ -57,8 +113,9 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
             dismiss()
             return
         }
-        val popupWidth = maxOf(anchorKey.width, dp(52f).toInt())
-        val popupHeight = dp(46f).toInt()
+        activeArrowCommand = null
+        arrowIconView.visibility = View.GONE
+        labelView.visibility = View.VISIBLE
         labelView.text = text
         labelView.setTextSize(
             TypedValue.COMPLEX_UNIT_SP,
@@ -68,6 +125,24 @@ internal class GodanFlickPopup(private val anchorRoot: View) {
                 else -> 21f
             },
         )
+        showPopupWindow(anchorKey)
+    }
+
+    fun showArrow(anchorKey: View, command: GodanCommand) {
+        if (!anchorKey.isAttachedToWindow || !anchorRoot.isAttachedToWindow) {
+            dismiss()
+            return
+        }
+        activeArrowCommand = command
+        labelView.visibility = View.GONE
+        arrowIconView.visibility = View.VISIBLE
+        arrowIconView.invalidate()
+        showPopupWindow(anchorKey)
+    }
+
+    private fun showPopupWindow(anchorKey: View) {
+        val popupWidth = maxOf(anchorKey.width, dp(52f).toInt())
+        val popupHeight = dp(46f).toInt()
 
         anchorKey.getLocationInWindow(anchorLocation)
         anchorRoot.getLocationInWindow(rootLocation)

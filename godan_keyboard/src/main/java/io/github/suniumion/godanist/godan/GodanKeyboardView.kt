@@ -431,11 +431,20 @@ class GodanKeyboardView @JvmOverloads constructor(
             return
         }
         val slot = key.spec.slotFor(activeDirection) ?: key.spec.center
+        val cmd = (slot.action as? GodanSlotAction.Command)?.command
         val isUtilityTapOnly = activeDirection == GodanDirection.CENTER &&
-            slot.action is GodanSlotAction.Command &&
+            cmd != null &&
             !isCursorKey(key.spec)
         if (isUtilityTapOnly) {
             popup.dismiss()
+            return
+        }
+        if (cmd == GodanCommand.CURSOR_LEFT ||
+            cmd == GodanCommand.CURSOR_RIGHT ||
+            cmd == GodanCommand.CURSOR_UP ||
+            cmd == GodanCommand.CURSOR_DOWN
+        ) {
+            popup.showArrow(key, cmd)
             return
         }
         val text = if (key.spec.isDynamicGlobeMod && activeDirection == GodanDirection.CENTER) {

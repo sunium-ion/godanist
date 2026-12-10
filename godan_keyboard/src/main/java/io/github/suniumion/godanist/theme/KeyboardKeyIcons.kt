@@ -163,6 +163,35 @@ object KeyboardKeyIcons {
         canvas.drawPath(path, paint)
     }
 
+    fun drawArrowVertical(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        pointDown: Boolean,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        val dir = if (pointDown) 1f else -1f
+        val tipY = cy + dir * r * 0.85f
+        val tailY = cy - dir * r * 0.85f
+        val head = r * 0.48f
+        canvas.drawLine(cx, tailY, cx, tipY, paint)
+        path.reset()
+        path.moveTo(cx - head, tipY - dir * head)
+        path.lineTo(cx, tipY)
+        path.lineTo(cx + head, tipY - dir * head)
+        canvas.drawPath(path, paint)
+    }
+
     fun drawTriangleHorizontal(
         canvas: Canvas,
         cx: Float,
