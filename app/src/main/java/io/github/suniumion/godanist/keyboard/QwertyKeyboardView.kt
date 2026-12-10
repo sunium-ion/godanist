@@ -839,18 +839,18 @@ class QwertyKeyboardView @JvmOverloads constructor(
             when (cmd) {
                 QwertyCommand.SHIFT -> {
                     KeyboardKeyIcons.drawShift(
-                        canvas, cx, cy, minDim * 0.27f,
+                        canvas, cx, cy, minDim * 0.21f,
                         filled = shiftState != ShiftState.OFF,
                         capsLock = shiftState == ShiftState.CAPS,
                         ink = ink,
-                        strokeWidth = stroke,
+                        strokeWidth = dp(1.75f),
                         paint = iconPaint,
                         path = iconPath,
                     )
                     return
                 }
                 QwertyCommand.BACKSPACE -> {
-                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint, iconPath)
+                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.21f, ink, dp(1.75f), iconPaint, iconPath)
                     return
                 }
                 QwertyCommand.SHOW_IME_PICKER -> {
@@ -930,7 +930,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 spec.isSpace -> sp(13f)
                 cmd == QwertyCommand.SYMBOL_LAYER -> sp(16f)
                 displayText.length >= 2 -> sp(14.5f)
-                else -> sp(22f)
+                else -> sp(25f)
             }
             val fm = textPaint.fontMetrics
             val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
