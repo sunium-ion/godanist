@@ -270,14 +270,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         )
         backspaceButton.invalidate()
 
-        enterButton.background = if (showKeyBorders) {
-            keyBackground(
-                normalColor = palette.enterKey,
-                pressedColor = palette.enterKeyPressed,
-            )
-        } else {
-            null
-        }
+        enterButton.background = null
         enterButton.invalidate()
     }
 
@@ -452,7 +445,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
 
         override fun drawableStateChanged() {
             super.drawableStateChanged()
-            if (isEnter && !showKeyBorders) {
+            if (isEnter) {
                 invalidate()
             }
         }
@@ -463,16 +456,14 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             val h = height.toFloat()
             val cx = w * 0.5f
             val cy = h * 0.5f
-            if (isEnter && !showKeyBorders) {
-                val enterW = (w * 0.80f).coerceIn(dp(38).toFloat(), (w - dp(8)).coerceAtLeast(dp(38).toFloat()))
-                val enterH = (h * 0.64f).coerceIn(dp(28).toFloat(), dp(36).toFloat())
-                pillRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+            if (isEnter) {
+                KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, pillRect)
                 pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
                 canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
             }
-            val r = if (isEnter && !showKeyBorders) {
-                minOf(pillRect.width(), pillRect.height()) * 0.25f
+            val r = if (isEnter) {
+                KeyboardKeyIcons.enterPillIconRadius(pillRect)
             } else {
                 minOf(width, height) * 0.24f
             }

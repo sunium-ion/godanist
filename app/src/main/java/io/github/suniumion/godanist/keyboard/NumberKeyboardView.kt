@@ -265,14 +265,7 @@ class NumberKeyboardView @JvmOverloads constructor(
                 }
                 is KeyCell.Cmd -> when (cell.command) {
                     NumberCommand.ENTER -> {
-                        bound.view.background = if (showKeyBorders) {
-                            keyBackground(
-                                normalColor = palette.enterKey,
-                                pressedColor = palette.enterKeyPressed,
-                            )
-                        } else {
-                            null
-                        }
+                        bound.view.background = null
                         bound.view.invalidate()
                     }
                     NumberCommand.BACKSPACE -> {
@@ -357,7 +350,7 @@ class NumberKeyboardView @JvmOverloads constructor(
 
         override fun drawableStateChanged() {
             super.drawableStateChanged()
-            if (isEnter && !showKeyBorders) {
+            if (isEnter) {
                 invalidate()
             }
         }
@@ -368,16 +361,14 @@ class NumberKeyboardView @JvmOverloads constructor(
             val h = height.toFloat()
             val cx = w * 0.5f
             val cy = h * 0.5f
-            if (isEnter && !showKeyBorders) {
-                val enterW = (w * 0.80f).coerceIn(dp(38f), (w - dp(8f)).coerceAtLeast(dp(38f)))
-                val enterH = (h * 0.64f).coerceIn(dp(28f), dp(36f))
-                pillRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+            if (isEnter) {
+                KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, pillRect)
                 pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
                 canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
             }
-            val r = if (isEnter && !showKeyBorders) {
-                minOf(pillRect.width(), pillRect.height()) * 0.25f
+            val r = if (isEnter) {
+                KeyboardKeyIcons.enterPillIconRadius(pillRect)
             } else {
                 minOf(width, height) * 0.24f
             }

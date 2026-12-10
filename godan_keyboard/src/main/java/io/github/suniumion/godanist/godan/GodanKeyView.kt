@@ -161,20 +161,15 @@ internal class GodanKeyView(
         val isEnter = (spec.center.action as? GodanSlotAction.Command)?.command == GodanCommand.ENTER
         val isGlobeIdle = spec.isDynamicGlobeMod && !hasComposingText
 
-        if (isEnter && !showKeyBorders) {
-            val enterW = (w * 0.72f).coerceAtMost(w - dp(12f))
-            val enterH = (h * 0.36f).coerceIn(dp(30f), dp(36f))
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            rect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+        if (isEnter) {
+            KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, rect)
         } else {
             val padX = dp(3f)
             val padY = dp(3.5f)
             rect.set(padX, padY, w - padX, h - padY)
         }
         val radius = when {
-            isEnter && !showKeyBorders -> min(rect.width(), rect.height()) * 0.5f
-            isEnter -> dp(10f)
+            isEnter -> min(rect.width(), rect.height()) * 0.5f
             else -> dp(8f)
         }
 
@@ -256,7 +251,7 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.ENTER -> {
-                val enterIconR = if (showKeyBorders) minDim * 0.23f else min(rect.width(), rect.height()) * 0.28f
+                val enterIconR = KeyboardKeyIcons.enterPillIconRadius(rect)
                 KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, enterIconR, enterAction, ink, dp(2.0f), iconPaint, iconPath)
                 return
             }

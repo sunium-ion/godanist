@@ -3,6 +3,7 @@ package io.github.suniumion.godanist.theme
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 
 /**
  * Crisp Canvas-drawn Gboard-style vector icons shared across Godan, QWERTY, and Symbol keyboards.
@@ -327,4 +328,27 @@ object KeyboardKeyIcons {
             }
         }
     }
+
+    /**
+     * Computes a uniform pill rectangle for the Enter key across all keyboards.
+     */
+    fun computeEnterPillRect(
+        cellWidth: Float,
+        cellHeight: Float,
+        density: Float,
+        outRect: RectF,
+    ) {
+        val targetW = 52f * density
+        val targetH = 34f * density
+        val minMarginX = 4f * density
+        val minMarginY = 4f * density
+        val enterW = targetW.coerceAtMost((cellWidth - minMarginX).coerceAtLeast(cellWidth * 0.85f))
+        val enterH = targetH.coerceAtMost((cellHeight - minMarginY).coerceAtLeast(cellHeight * 0.85f))
+        val cx = cellWidth * 0.5f
+        val cy = cellHeight * 0.5f
+        outRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+    }
+
+    fun enterPillIconRadius(pillRect: RectF): Float =
+        minOf(pillRect.width(), pillRect.height()) * 0.27f
 }

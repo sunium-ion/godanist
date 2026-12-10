@@ -39,10 +39,6 @@ class SymbolKeyboardView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
 
     var enterAction: EnterAction = EnterAction.NEWLINE
-        set(value) {
-            field = value
-            enterButton.invalidate()
-        }
 
     var showKeyBorders: Boolean = true
         set(value) {
@@ -85,7 +81,6 @@ class SymbolKeyboardView @JvmOverloads constructor(
     private val backButton: TextView
     private val majorTabButtons = LinkedHashMap<SymbolMajorCategory, TextView>()
     private val backspaceButton: IconActionView
-    private val enterButton: IconActionView
 
     private val gridLayoutManager: GridLayoutManager
     private val gridAdapter = SymbolGridAdapter()
@@ -221,21 +216,6 @@ class SymbolKeyboardView @JvmOverloads constructor(
         bottomBar.addView(
             backspaceButton,
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            },
-        )
-
-        enterButton = IconActionView(context, isEnter = true).apply {
-            contentDescription = "Enter"
-            setOnClickListener {
-                onInteraction()
-                onKeyTouchFeedback()
-                onCommand(SymbolCommand.ENTER)
-            }
-        }
-        bottomBar.addView(
-            enterButton,
-            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.15f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             },
         )
@@ -386,16 +366,6 @@ class SymbolKeyboardView @JvmOverloads constructor(
             pressedColor = palette.specialKeyPressed,
         )
         backspaceButton.invalidate()
-
-        enterButton.background = if (showKeyBorders) {
-            keyBackground(
-                normalColor = palette.enterKey,
-                pressedColor = palette.enterKeyPressed,
-            )
-        } else {
-            null
-        }
-        enterButton.invalidate()
     }
 
     @SuppressLint("ClickableViewAccessibility")

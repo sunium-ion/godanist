@@ -312,29 +312,30 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 add(
                     KeySpec(
                         KeyAction.CmdKey(QwertyCommand.MODE_SWITCH),
-                        if (mode == QwertyMode.ENGLISH) "aあ" else "あa",
-                        weight = 1.25f,
+                        "あa",
+                        weight = 1.35f,
                         isSpecial = true,
                     ),
                 )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "!?#", weight = 1.18f, isSpecial = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "!?#", weight = 1.15f, isSpecial = true))
                 add(
                     if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                        KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.95f)
+                        KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.85f)
                     } else {
-                        KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.95f)
+                        KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.85f)
                     },
                 )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SPACE), "", weight = 3.8f, isSpace = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SPACE), "", weight = 2.15f, isSpace = true))
                 add(
                     if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                        KeySpec(KeyAction.CharKey('.', '.'), "。", weight = 0.95f)
+                        KeySpec(KeyAction.CharKey('.', '.'), "。", weight = 0.85f)
                     } else {
-                        KeySpec(KeyAction.CharKey('.', '.'), ".", weight = 0.95f)
+                        KeySpec(KeyAction.CharKey('.', '.'), ".", weight = 0.85f)
                     },
                 )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHOW_IME_PICKER), "", weight = 1.0f, isSpecial = true))
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.ENTER), "", weight = 1.55f, isSpecial = true, isEnter = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.CURSOR_LEFT), "", weight = 0.95f, isSpecial = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.CURSOR_RIGHT), "", weight = 0.95f, isSpecial = true))
+                add(KeySpec(KeyAction.CmdKey(QwertyCommand.ENTER), "", weight = 1.75f, isSpecial = true, isEnter = true))
             },
         )
 
@@ -767,21 +768,22 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            if (spec.isEnter && !showKeyBorders) {
-                val enterW = (w * 0.80f).coerceIn(dp(38f), (w - dp(8f)).coerceAtLeast(dp(38f)))
-                val enterH = (h * 0.64f).coerceIn(dp(28f), dp(36f))
+            if (spec.isEnter) {
+                KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, rect)
+            } else if (spec.isSpace && !showKeyBorders) {
+                val spaceW = (w - dp(10f)).coerceAtLeast(dp(44f))
+                val spaceH = dp(28f).coerceAtMost((h - dp(8f)).coerceAtLeast(dp(22f)))
                 val cx = w * 0.5f
                 val cy = h * 0.5f
-                rect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+                rect.set(cx - spaceW * 0.5f, cy - spaceH * 0.5f, cx + spaceW * 0.5f, cy + spaceH * 0.5f)
             } else {
                 val padX = dp(2.4f)
                 val padY = dp(3.5f)
                 rect.set(padX, padY, w - padX, h - padY)
             }
             val radius = when {
-                spec.isEnter && !showKeyBorders -> min(rect.width(), rect.height()) * 0.5f
-                spec.isEnter -> dp(10f)
-                spec.isSpace -> min(rect.width(), rect.height()) * 0.36f
+                spec.isEnter -> min(rect.width(), rect.height()) * 0.5f
+                spec.isSpace -> dp(6f)
                 else -> dp(7f)
             }
 
@@ -813,7 +815,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             } else {
                 val flatFill = when {
                     spec.isEnter || isShiftActive || isKeyPressed -> fill
-                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 110)
+                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 165)
                     else -> 0
                 }
                 if (flatFill != 0) {
@@ -825,7 +827,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val ink = when {
                 spec.isEnter -> palette.enterText
                 isShiftActive -> palette.enterText
-                spec.isSpace -> palette.subText
+                spec.isSpace -> palette.text
                 else -> palette.text
             }
 
@@ -855,8 +857,56 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     KeyboardKeyIcons.drawGlobe(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint)
                     return
                 }
+                QwertyCommand.CURSOR_LEFT -> {
+                    KeyboardKeyIcons.drawTriangleHorizontal(
+                        canvas, cx, cy, minDim * 0.22f,
+                        pointRight = false,
+                        ink = ink,
+                        paint = iconPaint,
+                        path = iconPath,
+                    )
+                    return
+                }
+                QwertyCommand.CURSOR_RIGHT -> {
+                    KeyboardKeyIcons.drawTriangleHorizontal(
+                        canvas, cx, cy, minDim * 0.22f,
+                        pointRight = true,
+                        ink = ink,
+                        paint = iconPaint,
+                        path = iconPath,
+                    )
+                    return
+                }
+                QwertyCommand.MODE_SWITCH -> {
+                    textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
+                    val smallSize = sp(13.5f)
+                    val largeSize = sp(22f)
+                    val isEn = mode == QwertyMode.ENGLISH
+                    textPaint.textSize = if (isEn) smallSize else largeSize
+                    val wJp = textPaint.measureText("あ")
+                    textPaint.textSize = if (isEn) largeSize else smallSize
+                    val wEn = textPaint.measureText("a")
+                    val startX = cx - (wJp + wEn) * 0.5f
+                    textPaint.textAlign = Paint.Align.LEFT
+
+                    textPaint.textSize = if (isEn) smallSize else largeSize
+                    val fmJp = textPaint.fontMetrics
+                    val baseJp = cy - (fmJp.ascent + fmJp.descent) * 0.5f
+                    textPaint.color = if (isEn) ColorUtils.setAlphaComponent(ink, 110) else ink
+                    canvas.drawText("あ", startX, baseJp, textPaint)
+
+                    textPaint.textSize = if (isEn) largeSize else smallSize
+                    val fmEn = textPaint.fontMetrics
+                    val baseEn = cy - (fmEn.ascent + fmEn.descent) * 0.5f
+                    textPaint.color = if (isEn) ink else ColorUtils.setAlphaComponent(ink, 110)
+                    canvas.drawText("a", startX + wJp, baseEn, textPaint)
+
+                    textPaint.textAlign = Paint.Align.CENTER
+                    return
+                }
                 QwertyCommand.ENTER -> {
-                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, minDim * 0.25f, enterAction, ink, dp(2.0f), iconPaint, iconPath)
+                    val enterIconR = KeyboardKeyIcons.enterPillIconRadius(rect)
+                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, enterIconR, enterAction, ink, dp(2.0f), iconPaint, iconPath)
                     return
                 }
                 else -> Unit
@@ -877,7 +927,8 @@ class QwertyKeyboardView @JvmOverloads constructor(
             textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
             textPaint.color = ink
             textPaint.textSize = when {
-                spec.isSpace -> sp(13.5f)
+                spec.isSpace -> sp(13f)
+                cmd == QwertyCommand.SYMBOL_LAYER -> sp(16f)
                 displayText.length >= 2 -> sp(14.5f)
                 else -> sp(22f)
             }
