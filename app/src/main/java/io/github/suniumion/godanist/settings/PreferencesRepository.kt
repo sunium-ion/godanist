@@ -110,11 +110,11 @@ class PreferencesRepository(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_TWO_ROW_CANDIDATES, value).apply()
 
     var keyboardHeightScale: Int
-        get() = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(85, 120)
+        get() = prefs.getInt(KEY_HEIGHT_SCALE, 105).coerceIn(85, 120)
         set(value) = prefs.edit().putInt(KEY_HEIGHT_SCALE, value.coerceIn(85, 120)).apply()
 
     var flickSensitivity: Int
-        get() = prefs.getInt(KEY_FLICK_SENSITIVITY, 100).coerceIn(60, 170)
+        get() = prefs.getInt(KEY_FLICK_SENSITIVITY, 72).coerceIn(60, 170)
         set(value) = prefs.edit().putInt(KEY_FLICK_SENSITIVITY, value.coerceIn(60, 170)).apply()
 
     var userDictionaryEnabled: Boolean
