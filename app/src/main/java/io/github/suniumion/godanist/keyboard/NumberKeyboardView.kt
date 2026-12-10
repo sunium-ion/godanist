@@ -265,10 +265,14 @@ class NumberKeyboardView @JvmOverloads constructor(
                 }
                 is KeyCell.Cmd -> when (cell.command) {
                     NumberCommand.ENTER -> {
-                        bound.view.background = keyBackground(
-                            normalColor = palette.enterKey,
-                            pressedColor = palette.enterKeyPressed,
-                        )
+                        bound.view.background = if (showKeyBorders) {
+                            keyBackground(
+                                normalColor = palette.enterKey,
+                                pressedColor = palette.enterKeyPressed,
+                            )
+                        } else {
+                            null
+                        }
                         bound.view.invalidate()
                     }
                     NumberCommand.BACKSPACE -> {
@@ -348,12 +352,35 @@ class NumberKeyboardView @JvmOverloads constructor(
     ) : View(context) {
         private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val iconPath = Path()
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pillRect = android.graphics.RectF()
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            if (isEnter && !showKeyBorders) {
+                invalidate()
+            }
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val cx = width * 0.5f
-            val cy = height * 0.5f
-            val r = minOf(width, height) * 0.24f
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            if (isEnter && !showKeyBorders) {
+                val enterW = (w * 0.80f).coerceIn(dp(38f), (w - dp(8f)).coerceAtLeast(dp(38f)))
+                val enterH = (h * 0.64f).coerceIn(dp(28f), dp(36f))
+                pillRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
+                val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
+                canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
+            }
+            val r = if (isEnter && !showKeyBorders) {
+                minOf(pillRect.width(), pillRect.height()) * 0.25f
+            } else {
+                minOf(width, height) * 0.24f
+            }
             val ink = if (isEnter) palette.enterText else palette.text
             val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
             if (isEnter) {

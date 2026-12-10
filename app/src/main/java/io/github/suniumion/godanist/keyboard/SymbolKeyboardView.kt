@@ -387,10 +387,14 @@ class SymbolKeyboardView @JvmOverloads constructor(
         )
         backspaceButton.invalidate()
 
-        enterButton.background = keyBackground(
-            normalColor = palette.enterKey,
-            pressedColor = palette.enterKeyPressed,
-        )
+        enterButton.background = if (showKeyBorders) {
+            keyBackground(
+                normalColor = palette.enterKey,
+                pressedColor = palette.enterKeyPressed,
+            )
+        } else {
+            null
+        }
         enterButton.invalidate()
     }
 
@@ -514,12 +518,35 @@ class SymbolKeyboardView @JvmOverloads constructor(
     ) : View(context) {
         private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val iconPath = Path()
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pillRect = android.graphics.RectF()
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            if (isEnter && !showKeyBorders) {
+                invalidate()
+            }
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val cx = width * 0.5f
-            val cy = height * 0.5f
-            val r = minOf(width, height) * 0.24f
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            if (isEnter && !showKeyBorders) {
+                val enterW = (w * 0.80f).coerceIn(dp(38).toFloat(), (w - dp(8)).coerceAtLeast(dp(38).toFloat()))
+                val enterH = (h * 0.64f).coerceIn(dp(28).toFloat(), dp(36).toFloat())
+                pillRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
+                val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
+                canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
+            }
+            val r = if (isEnter && !showKeyBorders) {
+                minOf(pillRect.width(), pillRect.height()) * 0.25f
+            } else {
+                minOf(width, height) * 0.24f
+            }
             val ink = if (isEnter) palette.enterText else palette.text
             val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
             if (isEnter) {

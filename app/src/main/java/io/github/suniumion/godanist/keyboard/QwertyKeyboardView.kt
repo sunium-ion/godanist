@@ -767,14 +767,23 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            val padX = dp(2.4f)
-            val padY = dp(3.5f)
+            if (spec.isEnter && !showKeyBorders) {
+                val enterW = (w * 0.80f).coerceIn(dp(38f), (w - dp(8f)).coerceAtLeast(dp(38f)))
+                val enterH = (h * 0.64f).coerceIn(dp(28f), dp(36f))
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                rect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
+            } else {
+                val padX = dp(2.4f)
+                val padY = dp(3.5f)
+                rect.set(padX, padY, w - padX, h - padY)
+            }
             val radius = when {
+                spec.isEnter && !showKeyBorders -> min(rect.width(), rect.height()) * 0.5f
                 spec.isEnter -> dp(10f)
-                spec.isSpace -> min(w - padX * 2f, h - padY * 2f) * 0.36f
+                spec.isSpace -> min(rect.width(), rect.height()) * 0.36f
                 else -> dp(7f)
             }
-            rect.set(padX, padY, w - padX, h - padY)
 
             val cmd = (spec.action as? KeyAction.CmdKey)?.command
             val isShiftActive = cmd == QwertyCommand.SHIFT && shiftState != ShiftState.OFF
