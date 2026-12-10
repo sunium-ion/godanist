@@ -94,7 +94,7 @@ class PreferencesRepository(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_FLICK_GUIDE, value).apply()
 
     var showKeyBorders: Boolean
-        get() = prefs.getBoolean(KEY_KEY_BORDERS, true)
+        get() = prefs.getBoolean(KEY_KEY_BORDERS, false)
         set(value) = prefs.edit().putBoolean(KEY_KEY_BORDERS, value).apply()
 
     var showQwertyNumberRow: Boolean
