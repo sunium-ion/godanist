@@ -216,7 +216,11 @@ class GodanistImeService : InputMethodService(),
         qwertyView = QwertyKeyboardView(this).apply {
             onChar = { ch ->
                 if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
-                    mozc.sendChar(ch, precedingTextIfStartingComposition())
+                    if (ch.code > 0x7F) {
+                        mozc.sendLiteralInJapaneseMode(ch.toString(), precedingTextIfStartingComposition())
+                    } else {
+                        mozc.sendChar(ch, precedingTextIfStartingComposition())
+                    }
                 } else {
                     if (activeLayer == ActiveLayer.QWERTY_EN &&
                         !ch.isLetter() &&

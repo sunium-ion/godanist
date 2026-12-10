@@ -111,7 +111,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         data class CharKey(
             val lower: Char,
             val upper: Char = lower.uppercaseChar(),
-            val altDigit: Char? = null,
+            val altUp: Char? = null,
         ) : KeyAction
 
         data class CmdKey(val command: QwertyCommand) : KeyAction
@@ -265,26 +265,44 @@ class QwertyKeyboardView @JvmOverloads constructor(
         newRows.add(
             topRow.mapIndexed { idx, ch ->
                 KeySpec(
-                    KeyAction.CharKey(ch, ch.uppercaseChar(), altDigit = topDigits[idx]),
+                    KeyAction.CharKey(
+                        ch,
+                        ch.uppercaseChar(),
+                        altUp = if (!showNumberRow) topDigits[idx] else null,
+                    ),
                     ch.toString(),
                 )
             },
         )
+        val midRow = "asdfghjkl"
+        val midSymbols = "@*+-=/#()"
         newRows.add(
             buildList {
-                for (ch in "asdfghjkl") {
-                    add(KeySpec(KeyAction.CharKey(ch), ch.toString()))
+                midRow.forEachIndexed { idx, ch ->
+                    add(
+                        KeySpec(
+                            KeyAction.CharKey(ch, altUp = midSymbols[idx]),
+                            ch.toString(),
+                        ),
+                    )
                 }
                 if (mode == QwertyMode.ROMAJI_JAPANESE) {
                     add(KeySpec(KeyAction.CharKey('-', '-'), "ー"))
                 }
             },
         )
+        val botRow = "zxcvbnm"
+        val botSymbols = "':\"?!~…"
         newRows.add(
             buildList {
                 add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHIFT), "", weight = 1.48f, isSpecial = true))
-                for (ch in "zxcvbnm") {
-                    add(KeySpec(KeyAction.CharKey(ch), ch.toString()))
+                botRow.forEachIndexed { idx, ch ->
+                    add(
+                        KeySpec(
+                            KeyAction.CharKey(ch, altUp = botSymbols[idx]),
+                            ch.toString(),
+                        ),
+                    )
                 }
                 add(KeySpec(KeyAction.CmdKey(QwertyCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
             },
@@ -521,13 +539,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
         if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
             mainHandler.removeCallbacks(longPressAccentRunnable)
         }
-        val altDigit = charKey.altDigit
-        if (!showNumberRow && altDigit != null) {
+        val altUp = charKey.altUp
+        if (altUp != null) {
             if (dy <= -dp(18f) && abs(dy) >= abs(dx) * 0.8f) {
                 if (!upFlickDigitFired) {
                     upFlickDigitFired = true
                     mainHandler.removeCallbacks(longPressAccentRunnable)
-                    popupLabel.text = altDigit.toString()
+                    popupLabel.text = altUp.toString()
                     onStepFeedback()
                 }
             } else if (upFlickDigitFired && dy > -dp(10f)) {
@@ -562,7 +580,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             is KeyAction.CharKey -> {
                 val ch = when {
                     pickedAccent != null -> pickedAccent
-                    wasUpFlickDigit && action.altDigit != null -> action.altDigit
+                    wasUpFlickDigit && action.altUp != null -> action.altUp
                     shiftState != ShiftState.OFF -> action.upper
                     else -> action.lower
                 }
@@ -858,13 +876,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
             val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
             canvas.drawText(displayText, cx, baseline, textPaint)
 
-            if (!showNumberRow && spec.action is KeyAction.CharKey && spec.action.altDigit != null) {
+            if (spec.action is KeyAction.CharKey && spec.action.altUp != null) {
                 subHintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
                 subHintPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
                 subHintPaint.textSize = sp(9.5f)
                 val sfm = subHintPaint.fontMetrics
                 canvas.drawText(
-                    spec.action.altDigit.toString(),
+                    spec.action.altUp.toString(),
                     rect.right - dp(3.5f),
                     rect.top + dp(2f) - sfm.ascent,
                     subHintPaint,
