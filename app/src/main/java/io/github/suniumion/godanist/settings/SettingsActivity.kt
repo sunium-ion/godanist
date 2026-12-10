@@ -197,8 +197,8 @@ class SettingsActivity : AppCompatActivity() {
             JapaneseKeyboardMode.ROMAJI_QWERTY to getString(R.string.settings_jp_romaji),
         )
         val screenWidth = resources.displayMetrics.widthPixels
-        val cardWidth = minOf(SettingsUi.dp(this, 276), (screenWidth * 0.74f).toInt())
-        val peekPadding = ((screenWidth - cardWidth) / 2).coerceAtLeast(SettingsUi.dp(this, 16))
+        val cardWidth = (screenWidth * 0.84f).toInt()
+        val peekPadding = ((screenWidth - cardWidth) / 2).coerceAtLeast(SettingsUi.dp(this, 12))
 
         val layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         val snapHelper = PagerSnapHelper()
@@ -724,10 +724,18 @@ class SettingsActivity : AppCompatActivity() {
             header.addView(titleView)
             header.addView(badgeView)
 
-            val previewContainer = FrameLayout(ctx).apply {
+            val previewContainer = ScaledPreviewContainer(ctx).apply {
+                clipChildren = true
+                clipToPadding = true
+                clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, SettingsUi.dp(ctx, 10).toFloat())
+                    }
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    SettingsUi.dp(ctx, 152),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
             }
             inner.addView(header)
@@ -764,49 +772,92 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
-            holder.previewContainer.removeAllViews()
+            val fullW = ctx.resources.displayMetrics.widthPixels
+            val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
             val preview: View = when (mode) {
                 JapaneseKeyboardMode.GODAN -> GodanKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     layoutStyle = prefs.godanLayoutStyle
+                    showDirectionalHints = prefs.showFlickGuide
+                    showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
                 JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     this.mode = FlickKeyboardMode.JAPANESE
+                    showFlickGuide = prefs.showFlickGuide
+                    showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
                 JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     this.mode = QwertyMode.ROMAJI_JAPANESE
+                    showNumberRow = prefs.showQwertyNumberRow
+                    showKeyBorders = prefs.showKeyBorders
                     isEnabled = false
                 }
                 EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     this.mode = FlickKeyboardMode.ENGLISH
+                    showFlickGuide = prefs.showFlickGuide
+                    showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
                 EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     this.mode = QwertyMode.ENGLISH
+                    showNumberRow = prefs.showQwertyNumberRow
+                    showKeyBorders = prefs.showKeyBorders
                     isEnabled = false
                 }
                 else -> QwertyKeyboardView(ctx)
             }
-            holder.previewContainer.addView(
-                preview,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
+            (holder.previewContainer as ScaledPreviewContainer).setTargetKeyboard(preview, fullW, fullH)
             holder.card.setOnClickListener {
                 if (mode != selected) onSelect(mode)
+            }
+        }
+    }
+
+    private class ScaledPreviewContainer(context: Context) : FrameLayout(context) {
+        private var targetW: Int = 1080
+        private var targetH: Int = 700
+
+        fun setTargetKeyboard(view: View, fullWidthPx: Int, fullHeightPx: Int) {
+            removeAllViews()
+            targetW = fullWidthPx.coerceAtLeast(1)
+            targetH = fullHeightPx.coerceAtLeast(1)
+            addView(view, LayoutParams(targetW, targetH))
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val availW = MeasureSpec.getSize(widthMeasureSpec).coerceAtLeast(1)
+            val scale = availW.toFloat() / targetW.toFloat()
+            val scaledH = (targetH * scale).toInt().coerceAtLeast(1)
+            val childWSpec = MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY)
+            val childHSpec = MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+            for (i in 0 until childCount) {
+                getChildAt(i).measure(childWSpec, childHSpec)
+            }
+            setMeasuredDimension(availW, scaledH)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val availW = (right - left).coerceAtLeast(1)
+            val scale = availW.toFloat() / targetW.toFloat()
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                child.layout(0, 0, targetW, targetH)
+                child.pivotX = 0f
+                child.pivotY = 0f
+                child.scaleX = scale
+                child.scaleY = scale
             }
         }
     }
