@@ -1,6 +1,8 @@
 <resources>
     <style name="Theme.Godanist" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#8AB4F8</item>
-        <item name="colorOnPrimary">#1B1C1F</item>
+        <item name="colorPrimary">#D2BCFF</item>
+        <item name="colorOnPrimary">#3B1E6D</item>
+        <item name="colorPrimaryContainer">#523580</item>
+        <item name="colorOnPrimaryContainer">#EADDFF</item>
     </style>
 </resources>
