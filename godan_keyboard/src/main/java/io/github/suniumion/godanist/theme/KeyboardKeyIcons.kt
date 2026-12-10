@@ -330,7 +330,8 @@ object KeyboardKeyIcons {
     }
 
     /**
-     * Computes a uniform pill rectangle for the Enter key across all keyboards.
+     * Computes an Enter pill rectangle with a uniform height across all keyboards
+     * while adapting width to each key's cell width.
      */
     fun computeEnterPillRect(
         cellWidth: Float,
@@ -338,17 +339,15 @@ object KeyboardKeyIcons {
         density: Float,
         outRect: RectF,
     ) {
-        val targetW = 52f * density
         val targetH = 34f * density
-        val minMarginX = 4f * density
-        val minMarginY = 4f * density
-        val enterW = targetW.coerceAtMost((cellWidth - minMarginX).coerceAtLeast(cellWidth * 0.85f))
-        val enterH = targetH.coerceAtMost((cellHeight - minMarginY).coerceAtLeast(cellHeight * 0.85f))
+        val minW = 38f * density
+        val enterW = (cellWidth * 0.78f).coerceIn(minW, (cellWidth - 8f * density).coerceAtLeast(minW))
+        val enterH = targetH.coerceAtMost((cellHeight - 4f * density).coerceAtLeast(cellHeight * 0.85f))
         val cx = cellWidth * 0.5f
         val cy = cellHeight * 0.5f
         outRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
     }
 
     fun enterPillIconRadius(pillRect: RectF): Float =
-        minOf(pillRect.width(), pillRect.height()) * 0.27f
+        pillRect.height() * 0.27f
 }
