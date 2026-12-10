@@ -868,9 +868,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
             textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
             textPaint.color = ink
             textPaint.textSize = when {
-                spec.isSpace -> sp(13f)
-                displayText.length >= 2 -> sp(13.5f)
-                else -> sp(19.5f)
+                spec.isSpace -> sp(13.5f)
+                displayText.length >= 2 -> sp(14.5f)
+                else -> sp(22f)
             }
             val fm = textPaint.fontMetrics
             val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
@@ -879,7 +879,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             if (spec.action is KeyAction.CharKey && spec.action.altUp != null) {
                 subHintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
                 subHintPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
-                subHintPaint.textSize = sp(9.5f)
+                subHintPaint.textSize = sp(10.5f)
                 val sfm = subHintPaint.fontMetrics
                 canvas.drawText(
                     spec.action.altUp.toString(),
