@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
@@ -70,6 +71,7 @@ import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import io.github.suniumion.godanist.ui.CandidateBarView
+import java.text.BreakIterator
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request.SpecialRomanjiTable
@@ -653,8 +655,8 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            GodanCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-            GodanCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            GodanCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
+            GodanCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
             GodanCommand.SYMBOL_LAYER -> {
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
@@ -732,8 +734,8 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            QwertyCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-            QwertyCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            QwertyCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
+            QwertyCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
             QwertyCommand.SHIFT -> Unit
         }
     }
@@ -765,8 +767,8 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            FlickCommand.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-            FlickCommand.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            FlickCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
+            FlickCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
             FlickCommand.SYMBOL_LAYER -> {
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
@@ -1118,7 +1120,65 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun moveEditorCursor(delta: Int) {
-        sendDownUpKeyEvents(if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+        val ic = currentInputConnection ?: return
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        val text = extracted?.text
+        if (extracted != null && text != null && extracted.selectionStart >= 0) {
+            val selStart = extracted.selectionStart.coerceIn(0, text.length)
+            val selEnd = extracted.selectionEnd.coerceIn(0, text.length)
+            val targetPos = if (selStart != selEnd) {
+                if (delta < 0) minOf(selStart, selEnd) else maxOf(selStart, selEnd)
+            } else {
+                val it = BreakIterator.getCharacterInstance()
+                it.setText(text.toString())
+                if (delta < 0) {
+                    val prev = it.preceding(selStart)
+                    if (prev == BreakIterator.DONE) 0 else prev
+                } else {
+                    val next = it.following(selEnd)
+                    if (next == BreakIterator.DONE) text.length else next
+                }
+            }
+            ic.setSelection(targetPos, targetPos)
+            return
+        }
+
+        // Fallback when editor doesn't support ExtractedText: guard boundaries so DPAD never escapes focus.
+        if (delta < 0) {
+            if (!ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+            }
+        } else {
+            if (!ic.getTextAfterCursor(1, 0).isNullOrEmpty()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            }
+        }
+    }
+
+    private fun moveEditorCursorVertical(deltaY: Int) {
+        val ic = currentInputConnection ?: return
+        val info = currentInputEditorInfo
+        val isMultiLineFlag = info != null && (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        val text = extracted?.text
+        val hasNewline = text?.contains('\n') == true
+
+        if (!isMultiLineFlag && !hasNewline) {
+            // Single-line field: ignore vertical DPAD so focus does not jump outside the text box.
+            return
+        }
+
+        if (extracted != null && text != null && extracted.selectionStart >= 0) {
+            val selStart = extracted.selectionStart.coerceIn(0, text.length)
+            val selEnd = extracted.selectionEnd.coerceIn(0, text.length)
+            if (deltaY < 0 && minOf(selStart, selEnd) == 0) return
+            if (deltaY > 0 && maxOf(selStart, selEnd) >= text.length) return
+        } else {
+            if (deltaY < 0 && ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
+            if (deltaY > 0 && ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+        }
+
+        sendDownUpKeyEvents(if (deltaY < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
     }
 
     private fun finishAndResetComposition() {
