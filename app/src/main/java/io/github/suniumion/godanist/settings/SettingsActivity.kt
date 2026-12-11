@@ -53,6 +53,7 @@ import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.mozc.UserDictionaryItem
 import io.github.suniumion.godanist.mozc.UserDictionaryStore
+import io.github.suniumion.godanist.otp.OtpNotificationListenerService
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.PosType
@@ -74,6 +75,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var variantSummary: TextView
     private lateinit var themeSummary: TextView
     private lateinit var fontSummary: TextView
+    private lateinit var otpPermissionSummary: TextView
     private var keyBordersSwitch: androidx.appcompat.widget.SwitchCompat? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -370,6 +372,23 @@ class SettingsActivity : AppCompatActivity() {
 
         SettingsUi.addSwitchRow(
             container,
+            title = getString(R.string.settings_otp_autofill_title),
+            initialChecked = prefs.otpAutoFillEnabled,
+        ) { enabled ->
+            prefs.otpAutoFillEnabled = enabled
+        }
+
+        val (_, otpPermSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_otp_permission_title),
+            summary = "",
+        ) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        otpPermissionSummary = otpPermSum
+
+        SettingsUi.addSwitchRow(
+            container,
             title = getString(R.string.settings_learning_enable_title),
             summary = getString(R.string.settings_learning_enable_summary),
             initialChecked = prefs.learningEnabled,
@@ -468,6 +487,13 @@ class SettingsActivity : AppCompatActivity() {
             KeyboardFont.SYSTEM -> getString(R.string.settings_font_system)
             KeyboardFont.INTER -> getString(R.string.settings_font_inter)
         }
+        otpPermissionSummary.text = getString(
+            if (OtpNotificationListenerService.isNotificationAccessEnabled(this)) {
+                R.string.settings_otp_permission_granted
+            } else {
+                R.string.settings_otp_permission_missing
+            },
+        )
     }
 
     private fun showGodanVariantDialog() {

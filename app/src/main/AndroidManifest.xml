@@ -46,6 +46,16 @@
             android:exported="false"
             android:label="@string/settings_jp_keyboard_title" />
 
+        <service
+            android:name="io.github.suniumion.godanist.otp.OtpNotificationListenerService"
+            android:exported="true"
+            android:label="@string/settings_otp_service_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

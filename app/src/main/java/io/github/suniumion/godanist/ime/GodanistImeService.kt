@@ -59,6 +59,7 @@ import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
+import io.github.suniumion.godanist.otp.OtpNotificationStore
 import io.github.suniumion.godanist.settings.EnglishKeyboardMode
 import io.github.suniumion.godanist.settings.JapaneseKeyboardMode
 import io.github.suniumion.godanist.settings.OneHandedMode
@@ -116,6 +117,15 @@ class GodanistImeService : InputMethodService(),
     private var deleteRepeatRunnable: Runnable? = null
     private var lastHapticMs: Long = 0L
     private var lastActionWasEnglish12KeyChar: Boolean = false
+    private val otpStoreListener: () -> Unit = {
+        if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
+            if (isEnglishTextLayer()) {
+                updateEnglishPredictions()
+            } else {
+                candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+            }
+        }
+    }
     private var inlineResponseGeneration: Int = 0
     private var pendingInlineViews: List<View> = emptyList()
 
@@ -123,6 +133,7 @@ class GodanistImeService : InputMethodService(),
         super.onCreate()
         prefs = PreferencesRepository(this)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
+        OtpNotificationStore.addListener(otpStoreListener)
         nextWordHistory = NextWordHistoryStore.getInstance(this)
         englishPredictor = EnglishWordPredictor.fromAssets(this)
         clipboardStore = ClipboardHistoryStore(
@@ -157,13 +168,14 @@ class GodanistImeService : InputMethodService(),
             onCandidateClick = { item ->
                 performKeyFeedback()
                 when {
+                    item.isOtpCandidate -> commitOtpCandidate(item.value)
                     item.isEnglishPrediction -> commitEnglishPrediction(item.value)
                     item.isSyntheticNwp -> commitSyntheticNwpCandidate(item.value)
                     else -> mozc.submitCandidate(item.id)
                 }
             }
             onCandidateLongClick = { item ->
-                if (!item.isSyntheticNwp || item.learnedHistoryKey != null) {
+                if (!item.isOtpCandidate && (!item.isSyntheticNwp || item.learnedHistoryKey != null)) {
                     confirmDeleteLearnedCandidate(item)
                 }
             }
@@ -374,7 +386,7 @@ class GodanistImeService : InputMethodService(),
         mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isPasswordOrIncognito)
         mozc.resetContext()
         if (::candidateBar.isInitialized) {
-            candidateBar.submitCandidates(emptyList())
+            candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
             if (pendingInlineViews.isNotEmpty()) {
                 candidateBar.setInlineSuggestions(pendingInlineViews)
             }
@@ -609,6 +621,7 @@ class GodanistImeService : InputMethodService(),
     override fun onDestroy() {
         setDeleteRepeat(false)
         clipboardStore.stopObserving()
+        OtpNotificationStore.removeListener(otpStoreListener)
         prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
         mozc.onSnapshot = null
         nextWordHistory.flushSync()
@@ -951,7 +964,7 @@ class GodanistImeService : InputMethodService(),
             qwertyView.hasComposingText = snapshot.hasPreedit
         }
         if (::candidateBar.isInitialized) {
-            val candidates = enrichCandidatesWithNwp(snapshot)
+            val candidates = prependOtpCandidateIfAvailable(enrichCandidatesWithNwp(snapshot))
             candidateBar.submitCandidates(candidates, snapshot.focusedCandidateIndex)
         }
 
@@ -1405,7 +1418,7 @@ class GodanistImeService : InputMethodService(),
         }
         val prefix = currentEnglishTrailingWord()
         if (prefix.isEmpty()) {
-            candidateBar.submitCandidates(emptyList())
+            candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
             return
         }
         val predictions = englishPredictor.predict(
@@ -1421,7 +1434,27 @@ class GodanistImeService : InputMethodService(),
                 learnedHistoryKey = if (pred.fromHistory) pred.word else null,
             )
         }
-        candidateBar.submitCandidates(items, focusedIndex = -1)
+        candidateBar.submitCandidates(prependOtpCandidateIfAvailable(items), focusedIndex = -1)
+    }
+
+    private fun prependOtpCandidateIfAvailable(items: List<MozcCandidateItem>): List<MozcCandidateItem> {
+        if (!prefs.otpAutoFillEnabled || editorSync.hasPreeditInEditor) return items
+        val entry = OtpNotificationStore.current() ?: return items
+        val otpItem = MozcCandidateItem(
+            id = -3000,
+            value = entry.code,
+            description = "認証コード",
+            isOtpCandidate = true,
+        )
+        return listOf(otpItem) + items
+    }
+
+    private fun commitOtpCandidate(code: String) {
+        commitLiteralText(code)
+        OtpNotificationStore.consume()
+        if (::candidateBar.isInitialized) {
+            candidateBar.submitCandidates(emptyList())
+        }
     }
 
     private fun commitEnglishPrediction(word: String) {

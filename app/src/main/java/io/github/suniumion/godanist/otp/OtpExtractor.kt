@@ -1,0 +1,85 @@
+package io.github.suniumion.godanist.otp
+
+/**
+ * Extracts one-time verification codes (OTP / 2FA) from notification text.
+ */
+object OtpExtractor {
+
+    private val CONTEXT_KEYWORDS = listOf(
+        // Japanese
+        "認証コード",
+        "確認コード",
+        "ワンタイム",
+        "パスコード",
+        "セキュリティコード",
+        "暗証番号",
+        "認証番号",
+        "確認番号",
+        "2段階",
+        "二段階",
+        "ログインコード",
+        // English
+        "verification code",
+        "verify",
+        "security code",
+        "passcode",
+        "one-time",
+        "one time",
+        "login code",
+        "sign-in code",
+        "auth code",
+        "authentication code",
+        "2fa",
+        "otp",
+        "pin",
+        "code",
+    )
+
+    private val PREFIXED_CODE_REGEX = Regex("""(?<![A-Za-z0-9])G-(\d{4,8})(?!\d)""")
+    private val DIGIT_RUN_REGEX = Regex("""(?<!\d)(\d{4,8})(?!\d)""")
+
+    fun extract(vararg parts: CharSequence?): String? {
+        val combined = parts
+            .mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            .joinToString("\n")
+        if (combined.isEmpty()) return null
+
+        PREFIXED_CODE_REGEX.find(combined)?.let { match ->
+            return match.groupValues[1]
+        }
+
+        val lower = combined.lowercase()
+        val hasContext = CONTEXT_KEYWORDS.any { lower.contains(it) }
+        if (!hasContext) return null
+
+        val candidates = DIGIT_RUN_REGEX.findAll(combined)
+            .filter { match -> !isLikelyNonOtpNumber(combined, match) }
+            .map { it.groupValues[1] }
+            .toList()
+
+        if (candidates.isEmpty()) return null
+        // Prefer 6-digit codes, then 4/5/7/8-digit codes.
+        return candidates.firstOrNull { it.length == 6 } ?: candidates.first()
+    }
+
+    private fun isLikelyNonOtpNumber(text: String, match: MatchResult): Boolean {
+        val value = match.groupValues[1]
+        val start = match.range.first
+        val end = match.range.last + 1
+        val prevChar = if (start > 0) text[start - 1] else ' '
+        val nextChar = if (end < text.length) text[end] else ' '
+
+        // Skip times (12:34), dates (12/11), phone/hyphenated segments (090-1234-5678), decimals.
+        if (prevChar == ':' || nextChar == ':' || prevChar == '/' || nextChar == '/') return true
+        if (prevChar == '-' || nextChar == '-' || prevChar == '.' || nextChar == '.') return true
+        if (prevChar == '+' || prevChar == '¥' || prevChar == '￥' || prevChar == '$') return true
+        if (nextChar == '年' || nextChar == '月' || nextChar == '日' || nextChar == '円' || nextChar == '時' || nextChar == '分') {
+            return true
+        }
+        // Skip Japanese phone number prefixes (090/080/070/050/0120/03...)
+        if (value.startsWith("0") && value.length >= 7 && (prevChar == '-' || nextChar == '-' || prevChar == ')')) {
+            return true
+        }
+        return false
+    }
+}

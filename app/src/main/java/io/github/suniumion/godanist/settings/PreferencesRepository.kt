@@ -140,6 +140,10 @@ class PreferencesRepository(context: Context) {
         get() = prefs.getBoolean(KEY_LEARNING_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_LEARNING_ENABLED, value).apply()
 
+    var otpAutoFillEnabled: Boolean
+        get() = prefs.getBoolean(KEY_OTP_AUTO_FILL, true)
+        set(value) = prefs.edit().putBoolean(KEY_OTP_AUTO_FILL, value).apply()
+
     companion object {
         private const val PREFS_NAME = "godanist_prefs"
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
@@ -160,5 +164,6 @@ class PreferencesRepository(context: Context) {
         const val KEY_FLICK_SENSITIVITY = "flick_sensitivity"
         const val KEY_USER_DICT_ENABLED = "user_dictionary_enabled"
         const val KEY_LEARNING_ENABLED = "learning_enabled"
+        const val KEY_OTP_AUTO_FILL = "otp_auto_fill_enabled"
     }
 }
