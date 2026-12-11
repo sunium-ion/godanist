@@ -340,8 +340,10 @@ object KeyboardKeyIcons {
         outRect: RectF,
     ) {
         val targetH = 34f * density
-        val minW = 38f * density
-        val enterW = (cellWidth * 0.78f).coerceIn(minW, (cellWidth - 8f * density).coerceAtLeast(minW))
+        val minW = 36f * density
+        val maxW = 48f * density
+        val cellMaxW = (cellWidth - 8f * density).coerceAtLeast(minW)
+        val enterW = (cellWidth * 0.68f).coerceIn(minW, minOf(maxW, cellMaxW))
         val enterH = targetH.coerceAtMost((cellHeight - 4f * density).coerceAtLeast(cellHeight * 0.85f))
         val cx = cellWidth * 0.5f
         val cy = cellHeight * 0.5f
