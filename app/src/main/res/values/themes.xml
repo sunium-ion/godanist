@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.Godanist" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#6B4C9A</item>
+        <item name="colorPrimary">#7548B8</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">#E9DDFF</item>
         <item name="colorOnPrimaryContainer">#25005A</item>
