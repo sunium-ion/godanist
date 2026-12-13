@@ -132,12 +132,12 @@ class GodanConverterTest {
         assertEquals(GodanSlotAction.Code("b"), r0c3.right?.action)
 
         val r1c3 = keys.first { it.row == 1 && it.col == 3 }
-        assertEquals(GodanSlotAction.Literal("／"), r1c3.left?.action)
+        assertEquals(GodanSlotAction.Literal("〜"), r1c3.left?.action)
         assertEquals(GodanSlotAction.Literal("？"), r1c3.up?.action)
         assertEquals(GodanSlotAction.Literal("！"), r1c3.right?.action)
 
         val r2c3 = keys.first { it.row == 2 && it.col == 3 }
-        assertNull(r2c3.up)
+        assertEquals(GodanSlotAction.Literal("…"), r2c3.up?.action)
 
         val r3c2 = keys.first { it.row == 3 && it.col == 2 }
         assertEquals(GodanSlotAction.Code("\\"), r3c2.left?.action)
