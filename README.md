@@ -36,6 +36,18 @@ GODAN 配列を中心とした、Android 向けの完全オフライン日本語
 
 ---
 
+## ダウンロード・インストール
+
+[GitHub Releases](https://github.com/sunium-ion/godanist/releases) から署名済み APK をダウンロードしてインストールできます。
+
+1. Releases から最新の `godanist-v*.apk` をダウンロードしてインストール
+2. Android の「設定 → システム → キーボード（言語と入力）」で **Godanist** を有効化
+3. 入力方法の切替から **Godanist** を選択
+
+> 現在 `v0.1.x` は初期公開版です。不具合やご要望は [GitHub Issues](https://github.com/sunium-ion/godanist/issues) までお寄せください。
+
+---
+
 ## プライバシーポリシー
 
 データの取り扱いと権限の詳細は [PRIVACY_POLICY.md](PRIVACY_POLICY.md) をご覧ください。
