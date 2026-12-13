@@ -239,11 +239,11 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.UNDO -> {
-                KeyboardKeyIcons.drawUndo(canvas, cx, cy, minDim * 0.23f, ink, dp(2.0f), iconPaint, iconPath)
+                KeyboardKeyIcons.drawUndo(canvas, cx, cy, min(dp(11.0f), minDim * 0.23f), ink, dp(2.0f), iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.BACKSPACE -> {
-                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.23f, ink, stroke, iconPaint, iconPath)
+                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, min(dp(11.5f), minDim * 0.23f), ink, stroke, iconPaint, iconPath)
                 return
             }
             cmd == GodanCommand.CURSOR_LEFT -> {
@@ -273,17 +273,24 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.MODE_SWITCH -> {
-                centerPaint.textSize = (minDim * 0.44f).coerceIn(sp(18f), sp(23f))
-                val fm = centerPaint.fontMetrics
-                val textBaseline = cy - (fm.ascent + fm.descent) * 0.5f
+                val large = sp(20f)
+                val small = sp(13f)
+                centerPaint.textSize = large
                 val wJp = centerPaint.measureText("あ")
+                centerPaint.textSize = small
                 val wEn = centerPaint.measureText("a")
                 val startX = cx - (wJp + wEn) * 0.5f
                 centerPaint.textAlign = Paint.Align.LEFT
+
+                centerPaint.textSize = large
+                val fmJp = centerPaint.fontMetrics
                 centerPaint.color = ink
-                canvas.drawText("あ", startX, textBaseline, centerPaint)
+                canvas.drawText("あ", startX, cy - (fmJp.ascent + fmJp.descent) * 0.5f, centerPaint)
+
+                centerPaint.textSize = small
+                val fmEn = centerPaint.fontMetrics
                 centerPaint.color = ColorUtils.setAlphaComponent(ink, 110)
-                canvas.drawText("a", startX + wJp, textBaseline, centerPaint)
+                canvas.drawText("a", startX + wJp, cy - (fmEn.ascent + fmEn.descent) * 0.5f, centerPaint)
                 centerPaint.textAlign = Paint.Align.CENTER
                 return
             }
@@ -296,7 +303,11 @@ internal class GodanKeyView(
         }
         val scale = if (text.length >= 2) 0.38f else 0.48f
         val maxSp = if (text.length >= 2) sp(19.5f) else sp(25f)
-        centerPaint.textSize = (minDim * scale).coerceIn(sp(14f), maxSp)
+        centerPaint.textSize = when {
+            cmd == GodanCommand.SPACE -> sp(15f)
+            cmd == GodanCommand.SYMBOL_LAYER -> sp(15.5f)
+            else -> (minDim * scale).coerceIn(sp(14f), maxSp)
+        }
         centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER &&
             spec.role != GodanKeyRole.FUNCTION
         ) {

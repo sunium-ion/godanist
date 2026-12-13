@@ -122,6 +122,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             if (field != value) {
                 field = value
                 keyViews.forEach { it.invalidate() }
+                invalidate()
             }
         }
 
@@ -170,8 +171,11 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val popup = GodanFlickPopup(this)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private val colWeights = floatArrayOf(0.86f, 1.08f, 1.08f, 1.08f, 0.90f)
+    private val colWeights = floatArrayOf(0.90f, 1.05f, 1.05f, 1.05f, 0.95f)
     private val weightSum = colWeights.sum()
+    private val colDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = dp(1f).coerceAtLeast(1f)
+    }
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
@@ -290,6 +294,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun applyPalette() {
         setBackgroundColor(palette.background)
+        colDividerPaint.color = palette.candidateDivider
         popup.updateStyle(
             surfaceColor = palette.popupSurface,
             textColor = palette.text,
@@ -537,6 +542,21 @@ class FlickKeyboardView @JvmOverloads constructor(
             val top = (paddingTop + kv.spec.row * rowH).toInt()
             val bottom = (paddingTop + (kv.spec.row + kv.spec.rowSpan) * rowH).toInt()
             kv.layout(left, top, right, bottom)
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!showKeyBorders && width > 0 && height > 0) {
+            val innerW = (width - paddingLeft - paddingRight).coerceAtLeast(0).toFloat()
+            val xLeft = paddingLeft + innerW * (colWeights[0] / weightSum)
+            val xRight = paddingLeft + innerW * ((colWeights[0] + colWeights[1] + colWeights[2] + colWeights[3]) / weightSum)
+            val topY = paddingTop + dp(12f)
+            val bottomY = height - paddingBottom - dp(12f)
+            if (bottomY > topY) {
+                canvas.drawLine(xLeft, topY, xLeft, bottomY, colDividerPaint)
+                canvas.drawLine(xRight, topY, xRight, bottomY, colDividerPaint)
+            }
         }
     }
 
@@ -898,11 +918,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                     return
                 }
                 FlickCommand.BACKSPACE -> {
-                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.23f, ink, dp(1.85f), iconPaint, iconPath)
+                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, min(dp(11.5f), minDim * 0.23f), ink, dp(1.85f), iconPaint, iconPath)
                     return
                 }
                 FlickCommand.UNDO -> {
-                    KeyboardKeyIcons.drawUndo(canvas, cx, cy, minDim * 0.22f, ink, dp(1.85f), iconPaint, iconPath)
+                    KeyboardKeyIcons.drawUndo(canvas, cx, cy, min(dp(11.0f), minDim * 0.23f), ink, dp(2.0f), iconPaint, iconPath)
                     return
                 }
                 FlickCommand.CURSOR_LEFT, FlickCommand.CURSOR_RIGHT -> {
@@ -918,7 +938,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 FlickCommand.SPACE -> {
                     if (mode == FlickKeyboardMode.JAPANESE && hasComposingText) {
                         centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                        centerPaint.textSize = sp(13.5f)
+                        centerPaint.textSize = sp(15f)
                         centerPaint.color = ink
                         val fm = centerPaint.fontMetrics
                         canvas.drawText("変換", cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
@@ -996,6 +1016,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 ).any { it.label.isNotEmpty() }
 
                 centerPaint.textSize = when {
+                    cmd == FlickCommand.SYMBOL_LAYER -> sp(15.5f)
                     mainText.length >= 3 -> sp(14f)
                     mainText.length == 2 -> sp(15.5f)
                     hasDirectionalHints -> sp(18.5f)
