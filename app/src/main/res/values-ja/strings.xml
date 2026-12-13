@@ -14,9 +14,13 @@
     <string name="settings_setup_ready">Godanist は有効で入力可能です</string>
 
     <string name="settings_section_languages">配列・キーボード</string>
-    <string name="settings_section_theme">テーマ</string>
+    <string name="settings_section_theme">テーマ・外観</string>
     <string name="settings_section_appearance">外観・表示</string>
     <string name="settings_section_operation">操作・入力</string>
+    <string name="settings_section_assist">入力補助（OTP・通知）</string>
+    <string name="settings_appearance_page_title">テーマ・フォント・見た目</string>
+    <string name="settings_preview_tab_jp">日本語</string>
+    <string name="settings_preview_tab_en">英語</string>
     <string name="settings_jp_keyboard_title">日本語キーボード</string>
     <string name="settings_jp_godan">Godan</string>
     <string name="settings_jp_flick">12キーフリック</string>
@@ -43,7 +47,7 @@
     <string name="settings_theme_dark">ダーク</string>
     <string name="settings_font_title">キーボードフォント</string>
     <string name="settings_font_system">システム標準</string>
-    <string name="settings_font_inter">Inter</string>
+    <string name="settings_font_inter">Godanistデフォルト</string>
     <string name="settings_sound_title">キー操作音</string>
     <string name="settings_vibration_title">キー操作バイブレーション</string>
     <string name="settings_popup_title">キーポップアップ表示</string>
@@ -69,6 +73,7 @@
     <string name="settings_section_about">アプリとライセンス</string>
     <string name="settings_licenses_title">オープンソースライセンス</string>
     <string name="settings_licenses_summary">Godanist (MIT), Mozc (BSD-3-Clause), SudachiDict (Apache-2.0)</string>
+    <string name="settings_version_title">バージョン</string>
 
     <string name="user_dict_title">ユーザー辞書</string>
     <string name="user_dict_add">単語を追加</string>

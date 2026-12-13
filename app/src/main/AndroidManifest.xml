@@ -46,6 +46,11 @@
             android:exported="false"
             android:label="@string/settings_jp_keyboard_title" />
 
+        <activity
+            android:name="io.github.suniumion.godanist.settings.KeyboardAppearanceActivity"
+            android:exported="false"
+            android:label="@string/settings_appearance_page_title" />
+
         <service
             android:name="io.github.suniumion.godanist.otp.OtpNotificationListenerService"
             android:exported="true"

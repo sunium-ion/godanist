@@ -5,34 +5,25 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
-import android.text.TextUtils
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.R as AppCompatR
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.PagerSnapHelper
-import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -41,21 +32,13 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import io.github.suniumion.godanist.R
-import io.github.suniumion.godanist.godan.GodanKeyboardView
-import io.github.suniumion.godanist.godan.GodanLayoutStyle
 import io.github.suniumion.godanist.ime.GodanistImeService
-import io.github.suniumion.godanist.keyboard.FlickKeyboardMode
-import io.github.suniumion.godanist.keyboard.FlickKeyboardView
-import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
-import io.github.suniumion.godanist.keyboard.QwertyMode
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.mozc.UserDictionaryItem
 import io.github.suniumion.godanist.mozc.UserDictionaryStore
 import io.github.suniumion.godanist.otp.OtpNotificationListenerService
-import io.github.suniumion.godanist.theme.GboardDefaultPalette
-import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.PosType
 
 class SettingsActivity : AppCompatActivity() {
@@ -71,12 +54,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var jpKeyboardSummary: TextView
     private lateinit var enKeyboardSummary: TextView
-    private lateinit var variantRow: View
-    private lateinit var variantSummary: TextView
-    private lateinit var themeSummary: TextView
-    private lateinit var fontSummary: TextView
+    private lateinit var appearanceSummary: TextView
     private lateinit var otpPermissionSummary: TextView
-    private var keyBordersSwitch: androidx.appcompat.widget.SwitchCompat? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -123,9 +102,9 @@ class SettingsActivity : AppCompatActivity() {
 
         buildSetupCard(list)
         buildLanguageSection(list)
-        buildThemeSection(list)
-        buildAppearanceSection(list)
+        buildThemeAndAppearanceSection(list)
         buildOperationSection(list)
+        buildAssistSection(list)
         buildDictionarySection(list)
         buildAboutSection(list)
 
@@ -207,16 +186,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         jpKeyboardSummary = jpSum
 
-        val (vRow, vSum) = SettingsUi.addActionRow(
-            container,
-            title = getString(R.string.settings_godan_variant_title),
-            summary = "",
-        ) {
-            showGodanVariantDialog()
-        }
-        variantRow = vRow
-        variantSummary = vSum
-
         val (_, enSum) = SettingsUi.addActionRow(
             container,
             title = getString(R.string.settings_en_keyboard_title),
@@ -229,12 +198,6 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
         enKeyboardSummary = enSum
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_number_row_title),
-            initialChecked = prefs.showQwertyNumberRow,
-        ) { prefs.showQwertyNumberRow = it }
 
         val tryInputLayout = TextInputLayout(
             this,
@@ -259,63 +222,17 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun buildThemeSection(container: LinearLayout) {
+    private fun buildThemeAndAppearanceSection(container: LinearLayout) {
         SettingsUi.addSectionHeader(container, getString(R.string.settings_section_theme))
 
-        val (_, tSum) = SettingsUi.addActionRow(
+        val (_, appSum) = SettingsUi.addActionRow(
             container,
-            title = getString(R.string.settings_theme_title),
+            title = getString(R.string.settings_appearance_page_title),
             summary = "",
         ) {
-            showThemeDialog()
+            startActivity(Intent(this, KeyboardAppearanceActivity::class.java))
         }
-        themeSummary = tSum
-    }
-
-    private fun buildAppearanceSection(container: LinearLayout) {
-        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_appearance))
-
-        val (_, fSum) = SettingsUi.addActionRow(
-            container,
-            title = getString(R.string.settings_font_title),
-            summary = "",
-        ) {
-            showFontDialog()
-        }
-        fontSummary = fSum
-
-        SettingsUi.addSliderRow(
-            container,
-            title = getString(R.string.settings_height_title),
-            min = 85,
-            max = 120,
-            initial = prefs.keyboardHeightScale,
-            formatValue = { "$it%" },
-        ) { prefs.keyboardHeightScale = it }
-
-        keyBordersSwitch = SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_key_borders_title),
-            initialChecked = prefs.showKeyBorders,
-        ) { prefs.showKeyBorders = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_two_row_candidates_title),
-            initialChecked = prefs.twoRowCandidates,
-        ) { prefs.twoRowCandidates = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_flick_guide_title),
-            initialChecked = prefs.showFlickGuide,
-        ) { prefs.showFlickGuide = it }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_popup_title),
-            initialChecked = prefs.showPopup,
-        ) { prefs.showPopup = it }
+        appearanceSummary = appSum
     }
 
     private fun buildOperationSection(container: LinearLayout) {
@@ -329,6 +246,12 @@ class SettingsActivity : AppCompatActivity() {
             initial = prefs.flickSensitivity,
             formatValue = { "$it%" },
         ) { prefs.flickSensitivity = it }
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_popup_title),
+            initialChecked = prefs.showPopup,
+        ) { prefs.showPopup = it }
 
         SettingsUi.addSwitchRow(
             container,
@@ -347,6 +270,27 @@ class SettingsActivity : AppCompatActivity() {
             title = getString(R.string.settings_half_space_title),
             initialChecked = prefs.useHalfWidthSpace,
         ) { prefs.useHalfWidthSpace = it }
+    }
+
+    private fun buildAssistSection(container: LinearLayout) {
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_assist))
+
+        SettingsUi.addSwitchRow(
+            container,
+            title = getString(R.string.settings_otp_autofill_title),
+            initialChecked = prefs.otpAutoFillEnabled,
+        ) { enabled ->
+            prefs.otpAutoFillEnabled = enabled
+        }
+
+        val (_, otpPermSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_otp_permission_title),
+            summary = "",
+        ) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        otpPermissionSummary = otpPermSum
     }
 
     private fun buildDictionarySection(container: LinearLayout) {
@@ -369,23 +313,6 @@ class SettingsActivity : AppCompatActivity() {
         ) {
             startActivity(Intent(this, UserDictionaryActivity::class.java))
         }
-
-        SettingsUi.addSwitchRow(
-            container,
-            title = getString(R.string.settings_otp_autofill_title),
-            initialChecked = prefs.otpAutoFillEnabled,
-        ) { enabled ->
-            prefs.otpAutoFillEnabled = enabled
-        }
-
-        val (_, otpPermSum) = SettingsUi.addActionRow(
-            container,
-            title = getString(R.string.settings_otp_permission_title),
-            summary = "",
-        ) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        otpPermissionSummary = otpPermSum
 
         SettingsUi.addSwitchRow(
             container,
@@ -417,6 +344,14 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun buildAboutSection(container: LinearLayout) {
         SettingsUi.addSectionHeader(container, getString(R.string.settings_section_about))
+        val versionName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: "-"
+        SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_version_title),
+            summary = versionName,
+        ) {}
         SettingsUi.addActionRow(
             container,
             title = getString(R.string.settings_licenses_title),
@@ -466,27 +401,17 @@ class SettingsActivity : AppCompatActivity() {
             EnglishKeyboardMode.QWERTY -> getString(R.string.settings_en_qwerty)
             EnglishKeyboardMode.FLICK_12KEY -> getString(R.string.settings_en_flick)
         }
-        keyBordersSwitch?.let {
-            if (it.isChecked != prefs.showKeyBorders) it.isChecked = prefs.showKeyBorders
-        }
-        variantRow.isVisible = prefs.japaneseKeyboard == JapaneseKeyboardMode.GODAN
-        variantSummary.text = getString(
-            if (prefs.godanLayoutStyle == GodanLayoutStyle.ORIGINAL) {
-                R.string.settings_godan_variant_original
-            } else {
-                R.string.settings_godan_variant_plus
-            },
-        )
-        themeSummary.text = when (prefs.themeMode) {
+        val themeLabel = when (prefs.themeMode) {
             ThemeMode.DYNAMIC -> getString(R.string.settings_theme_dynamic)
             ThemeMode.SYSTEM -> getString(R.string.settings_theme_system)
             ThemeMode.LIGHT -> getString(R.string.settings_theme_light)
             ThemeMode.DARK -> getString(R.string.settings_theme_dark)
         }
-        fontSummary.text = when (prefs.keyboardFont) {
+        val fontLabel = when (prefs.keyboardFont) {
             KeyboardFont.SYSTEM -> getString(R.string.settings_font_system)
             KeyboardFont.INTER -> getString(R.string.settings_font_inter)
         }
+        appearanceSummary.text = "$themeLabel ・ $fontLabel ・ ${prefs.keyboardHeightScale}%"
         otpPermissionSummary.text = getString(
             if (OtpNotificationListenerService.isNotificationAccessEnabled(this)) {
                 R.string.settings_otp_permission_granted
@@ -494,61 +419,6 @@ class SettingsActivity : AppCompatActivity() {
                 R.string.settings_otp_permission_missing
             },
         )
-    }
-
-    private fun showGodanVariantDialog() {
-        val items = arrayOf(
-            getString(R.string.settings_godan_variant_plus),
-            getString(R.string.settings_godan_variant_original),
-        )
-        val checked = if (prefs.godanLayoutStyle == GodanLayoutStyle.ORIGINAL) 1 else 0
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_godan_variant_title)
-            .setSingleChoiceItems(items, checked) { dialog, which ->
-                prefs.godanLayoutStyle = if (which == 1) GodanLayoutStyle.ORIGINAL else GodanLayoutStyle.PLUS
-                refreshDynamicStates()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showThemeDialog() {
-        val modes = listOf(ThemeMode.DYNAMIC, ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
-        val labels = arrayOf(
-            getString(R.string.settings_theme_dynamic),
-            getString(R.string.settings_theme_system),
-            getString(R.string.settings_theme_light),
-            getString(R.string.settings_theme_dark),
-        )
-        val checked = modes.indexOf(prefs.themeMode).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_theme_title)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                prefs.themeMode = modes[which]
-                refreshDynamicStates()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showFontDialog() {
-        val fonts = listOf(KeyboardFont.INTER, KeyboardFont.SYSTEM)
-        val labels = arrayOf(
-            getString(R.string.settings_font_inter),
-            getString(R.string.settings_font_system),
-        )
-        val checked = fonts.indexOf(prefs.keyboardFont).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_font_title)
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                prefs.keyboardFont = fonts[which]
-                refreshDynamicStates()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
     }
 
     private fun showUserDictionaryDialog() {
