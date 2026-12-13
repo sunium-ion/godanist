@@ -2,62 +2,34 @@ package io.github.suniumion.godanist.keyboard
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.PopupWindow
-import android.widget.TextView
-import androidx.core.graphics.ColorUtils
-import io.github.suniumion.godanist.godan.GodanCommand
-import io.github.suniumion.godanist.godan.GodanFlickPopup
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
-import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.abs
-import kotlin.math.min
-
-enum class QwertyMode {
-    ENGLISH,
-    ROMAJI_JAPANESE,
-}
-
-enum class QwertyCommand {
-    BACKSPACE,
-    ENTER,
-    SPACE,
-    SHIFT,
-    SYMBOL_LAYER,
-    MODE_SWITCH,
-    SHOW_IME_PICKER,
-    CURSOR_LEFT,
-    CURSOR_RIGHT,
-    CURSOR_UP,
-    CURSOR_DOWN,
-}
 
 class QwertyKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : ViewGroup(context, attrs) {
 
-    var mode: QwertyMode = QwertyMode.ENGLISH
+    private val renderState = QwertyRenderState(
+        palette = GboardDefaultPalette.forNightMode(
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+        ),
+    )
+
+    var mode: QwertyMode
+        get() = renderState.mode
         set(value) {
-            if (field != value) {
-                field = value
-                shiftState = ShiftState.OFF
+            if (renderState.mode != value) {
+                renderState.mode = value
+                renderState.shiftState = QwertyShiftState.OFF
                 rebuildKeys()
             }
         }
@@ -74,30 +46,33 @@ class QwertyKeyboardView @JvmOverloads constructor(
         set(value) {
             if (field != value) {
                 field = value
-                if (!value) dismissPopup()
+                if (!value) popups.dismissAll()
             }
         }
 
-    var hasComposingText: Boolean = false
+    var hasComposingText: Boolean
+        get() = renderState.hasComposingText
         set(value) {
-            if (field != value) {
-                field = value
+            if (renderState.hasComposingText != value) {
+                renderState.hasComposingText = value
                 invalidateKeys()
             }
         }
 
-    var enterAction: EnterAction = EnterAction.NEWLINE
+    var enterAction: EnterAction
+        get() = renderState.enterAction
         set(value) {
-            if (field != value) {
-                field = value
+            if (renderState.enterAction != value) {
+                renderState.enterAction = value
                 invalidateKeys()
             }
         }
 
-    var showKeyBorders: Boolean = true
+    var showKeyBorders: Boolean
+        get() = renderState.showKeyBorders
         set(value) {
-            if (field != value) {
-                field = value
+            if (renderState.showKeyBorders != value) {
+                renderState.showKeyBorders = value
                 invalidateKeys()
             }
         }
@@ -113,37 +88,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
     var onLongPressLeftHanded: () -> Unit = {}
     var onLongPressRightHanded: () -> Unit = {}
 
-    private enum class ShiftState { OFF, ONCE, CAPS }
-
-    private sealed interface KeyAction {
-        data class CharKey(
-            val lower: Char,
-            val upper: Char = lower.uppercaseChar(),
-            val altUp: Char? = null,
-        ) : KeyAction
-
-        data class CmdKey(val command: QwertyCommand) : KeyAction
-    }
-
-    private data class KeySpec(
-        val action: KeyAction,
-        val label: String,
-        val weight: Float = 1f,
-        val isSpecial: Boolean = false,
-        val isEnter: Boolean = false,
-        val isSpace: Boolean = false,
-    )
-
-    private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapTime: Long = 0L
-    private var rows: List<List<KeySpec>> = emptyList()
+    private var rows: List<List<QwertyKeySpec>> = emptyList()
     private val rowKeyViews = mutableListOf<List<QwertyKeyView>>()
 
-    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
-    )
-
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val popups = QwertyPopupController(this, renderState)
     private var activePointerId: Int? = null
     private var activeKeyView: QwertyKeyView? = null
     private var downX: Float = 0f
@@ -156,63 +106,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var cursorRepeatStarted: Boolean = false
     private var oneHandedLongPressTriggered: Boolean = false
     private var activeArrowCommand: QwertyCommand? = null
-    private val arrowPopup by lazy(LazyThreadSafetyMode.NONE) { GodanFlickPopup(this) }
     private var upFlickDigitFired: Boolean = false
     private var downFlickUpperFired: Boolean = false
-    private var inAccentPicker: Boolean = false
-    private var accentVariants: List<Char> = emptyList()
-    private var accentSelectedIndex: Int = 0
-    private var accentPopupLeftInView: Float = 0f
-
-    private val popupLabel = TextView(context).apply {
-        gravity = Gravity.CENTER
-        typeface = Typeface.DEFAULT_BOLD
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-        includeFontPadding = false
-    }
-    private val popupBg = GradientDrawable().apply {
-        cornerRadius = dp(18f)
-    }
-    private val popupWindow = PopupWindow(
-        popupLabel,
-        dp(48f).toInt(),
-        dp(48f).toInt(),
-        false,
-    ).apply {
-        isTouchable = false
-        isOutsideTouchable = false
-        elevation = dp(8f)
-        popupLabel.background = popupBg
-    }
-    private val anchorLocation = IntArray(2)
-    private val rootLocation = IntArray(2)
-    private var customTypeface: Typeface? = null
-
-    private val accentContainer = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-    }
-    private val accentPopupBg = GradientDrawable().apply {
-        cornerRadius = dp(14f)
-    }
-    private val accentPopupWindow = PopupWindow(
-        accentContainer,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        dp(46f).toInt(),
-        false,
-    ).apply {
-        isTouchable = false
-        isOutsideTouchable = false
-        elevation = dp(8f)
-        accentContainer.background = accentPopupBg
-    }
-    private val accentCellViews = mutableListOf<TextView>()
 
     fun setKeyboardFont(typeface: Typeface?) {
-        customTypeface = typeface
-        popupLabel.typeface = Typeface.create(typeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
-        refreshAccentCellStyles()
-        rowKeyViews.flatten().forEach { it.invalidate() }
+        renderState.customTypeface = typeface
+        popups.setTypeface(typeface)
+        invalidateKeys()
     }
 
     private val deleteRepeatRunnable = object : Runnable {
@@ -222,9 +122,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 return
             }
             val kv = activeKeyView ?: return
-            if ((kv.spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.BACKSPACE && !inDeleteSlide) {
+            if ((kv.spec.action as? QwertyKeyAction.CmdKey)?.command == QwertyCommand.BACKSPACE && !inDeleteSlide) {
                 deleteRepeatStarted = true
-                dismissPopup()
+                popups.dismissAll()
                 onCommand(QwertyCommand.BACKSPACE)
                 onStepFeedback()
                 mainHandler.postDelayed(this, 65L)
@@ -238,12 +138,55 @@ class QwertyKeyboardView @JvmOverloads constructor(
             return@Runnable
         }
         val kv = activeKeyView ?: return@Runnable
-        val charKey = kv.spec.action as? KeyAction.CharKey ?: return@Runnable
+        val charKey = kv.spec.action as? QwertyKeyAction.CharKey ?: return@Runnable
         if (mode != QwertyMode.ENGLISH || upFlickDigitFired || downFlickUpperFired || inSpaceDrag || inDeleteSlide) return@Runnable
-        val variants = QwertyAccentCatalog.variantsFor(charKey.lower, shiftState != ShiftState.OFF)
+        val variants = QwertyAccentCatalog.variantsFor(charKey.lower, renderState.shiftState != QwertyShiftState.OFF)
         if (variants.isEmpty()) return@Runnable
-        showAccentPopup(kv, variants)
+        popups.showAccentPopup(kv, variants)
         onStepFeedback()
+    }
+
+    private val cursorRepeatRunnable = object : Runnable {
+        override fun run() {
+            if (!inputAllowed()) {
+                clearActiveState()
+                return
+            }
+            val kv = activeKeyView ?: return
+            val cmd = activeArrowCommand ?: (kv.spec.action as? QwertyKeyAction.CmdKey)?.command ?: return
+            if (cmd != QwertyCommand.CURSOR_LEFT &&
+                cmd != QwertyCommand.CURSOR_RIGHT &&
+                cmd != QwertyCommand.CURSOR_UP &&
+                cmd != QwertyCommand.CURSOR_DOWN
+            ) return
+            cursorRepeatStarted = true
+            popups.dismissArrowPopup()
+            onCommand(cmd)
+            onStepFeedback()
+            mainHandler.postDelayed(this, 80L)
+        }
+    }
+
+    private val oneHandedLongPressRunnable = Runnable {
+        if (!inputAllowed()) {
+            clearActiveState()
+            return@Runnable
+        }
+        val kv = activeKeyView ?: return@Runnable
+        val cmd = (kv.spec.action as? QwertyKeyAction.CmdKey)?.command ?: return@Runnable
+        when (cmd) {
+            QwertyCommand.MODE_SWITCH -> {
+                oneHandedLongPressTriggered = true
+                onStepFeedback()
+                onLongPressLeftHanded()
+            }
+            QwertyCommand.ENTER -> {
+                oneHandedLongPressTriggered = true
+                onStepFeedback()
+                onLongPressRightHanded()
+            }
+            else -> Unit
+        }
     }
 
     init {
@@ -253,117 +196,24 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     fun setPalette(palette: GboardDefaultPalette.Palette) {
-        this.palette = palette
+        renderState.palette = palette
         applyPalette()
     }
 
     private fun applyPalette() {
-        setBackgroundColor(palette.background)
-        popupBg.setColor(palette.popupSurface)
-        popupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 64))
-        popupLabel.setTextColor(palette.text)
-        accentPopupBg.setColor(palette.popupSurface)
-        accentPopupBg.setStroke(dp(1f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(palette.accent, 64))
-        refreshAccentCellStyles()
-        rowKeyViews.flatten().forEach { it.invalidate() }
+        setBackgroundColor(renderState.palette.background)
+        popups.applyPalette(renderState.palette)
+        invalidateKeys()
     }
 
     private fun rebuildKeys() {
         clearActiveState()
         removeAllViews()
         rowKeyViews.clear()
-
-        val newRows = mutableListOf<List<KeySpec>>()
-        if (showNumberRow) {
-            newRows.add(
-                "1234567890".map { ch ->
-                    KeySpec(KeyAction.CharKey(ch, ch), ch.toString())
-                },
-            )
-        }
-        val topRow = "qwertyuiop"
-        val topDigits = "1234567890"
-        newRows.add(
-            topRow.mapIndexed { idx, ch ->
-                KeySpec(
-                    KeyAction.CharKey(
-                        ch,
-                        ch.uppercaseChar(),
-                        altUp = if (!showNumberRow) topDigits[idx] else null,
-                    ),
-                    ch.toString(),
-                )
-            },
-        )
-        val midRow = "asdfghjkl"
-        val midSymbols = "@*+-=/#()"
-        newRows.add(
-            buildList {
-                midRow.forEachIndexed { idx, ch ->
-                    add(
-                        KeySpec(
-                            KeyAction.CharKey(ch, altUp = midSymbols[idx]),
-                            ch.toString(),
-                        ),
-                    )
-                }
-                if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                    add(KeySpec(KeyAction.CharKey('-', '-'), "ー"))
-                }
-            },
-        )
-        val botRow = "zxcvbnm"
-        val botSymbols = "':\"?!~…"
-        newRows.add(
-            buildList {
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SHIFT), "", weight = 1.48f, isSpecial = true))
-                botRow.forEachIndexed { idx, ch ->
-                    add(
-                        KeySpec(
-                            KeyAction.CharKey(ch, altUp = botSymbols[idx]),
-                            ch.toString(),
-                        ),
-                    )
-                }
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.BACKSPACE), "", weight = 1.48f, isSpecial = true))
-            },
-        )
-        newRows.add(
-            buildList {
-                add(
-                    KeySpec(
-                        KeyAction.CmdKey(QwertyCommand.MODE_SWITCH),
-                        "あa",
-                        weight = 1.35f,
-                        isSpecial = true,
-                    ),
-                )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SYMBOL_LAYER), "!?#", weight = 1.15f, isSpecial = true))
-                add(
-                    if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                        KeySpec(KeyAction.CharKey(',', ','), "、", weight = 0.85f)
-                    } else {
-                        KeySpec(KeyAction.CharKey(',', ','), ",", weight = 0.85f)
-                    },
-                )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.SPACE), "", weight = 2.15f, isSpace = true))
-                add(
-                    if (mode == QwertyMode.ROMAJI_JAPANESE) {
-                        KeySpec(KeyAction.CharKey('.', '.'), "。", weight = 0.85f)
-                    } else {
-                        KeySpec(KeyAction.CharKey('.', '.'), ".", weight = 0.85f)
-                    },
-                )
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.CURSOR_LEFT), "", weight = 0.95f, isSpecial = true))
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.CURSOR_RIGHT), "", weight = 0.95f, isSpecial = true))
-                add(KeySpec(KeyAction.CmdKey(QwertyCommand.ENTER), "", weight = 1.75f, isSpecial = true, isEnter = true))
-            },
-        )
-
-        rows = newRows
+        rows = QwertyLayoutCatalog.buildRows(mode, showNumberRow)
         for (row in rows) {
             val views = row.map { spec ->
-                QwertyKeyView(spec).also { addView(it) }
+                QwertyKeyView(context, spec, renderState).also { addView(it) }
             }
             rowKeyViews += views
         }
@@ -485,27 +335,24 @@ class QwertyKeyboardView @JvmOverloads constructor(
         activeArrowCommand = null
         upFlickDigitFired = false
         downFlickUpperFired = false
-        inAccentPicker = false
-        accentVariants = emptyList()
-        accentSelectedIndex = 0
 
         hit.isKeyPressed = true
         hit.invalidate()
         onKeyTouchFeedback()
 
-        val cmd = (hit.spec.action as? KeyAction.CmdKey)?.command
+        val cmd = (hit.spec.action as? QwertyKeyAction.CmdKey)?.command
         if (cmd == QwertyCommand.BACKSPACE) {
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
         } else if (cmd == QwertyCommand.CURSOR_LEFT || cmd == QwertyCommand.CURSOR_RIGHT) {
             activeArrowCommand = cmd
-            showArrowPopup(hit, cmd)
+            popups.showArrowPopup(hit, cmd, showPopup)
             mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
         } else if (cmd == QwertyCommand.MODE_SWITCH || cmd == QwertyCommand.ENTER) {
             mainHandler.postDelayed(oneHandedLongPressRunnable, (longPressTimeoutMs + 100L).coerceAtLeast(380L))
-        } else if (hit.spec.action is KeyAction.CharKey) {
-            showKeyPopup(hit)
+        } else if (hit.spec.action is QwertyKeyAction.CharKey) {
+            popups.showKeyPopup(hit, keyDisplayLabel(hit.spec), showPopup)
             if (mode == QwertyMode.ENGLISH &&
-                QwertyAccentCatalog.variantsFor(hit.spec.action.lower, shiftState != ShiftState.OFF).isNotEmpty()
+                QwertyAccentCatalog.variantsFor(hit.spec.action.lower, renderState.shiftState != QwertyShiftState.OFF).isNotEmpty()
             ) {
                 mainHandler.postDelayed(longPressAccentRunnable, longPressTimeoutMs)
             }
@@ -514,83 +361,29 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private fun handleMove(x: Float, y: Float) {
         val kv = activeKeyView ?: return
-        if (inAccentPicker && accentVariants.isNotEmpty()) {
-            val pad = dp(4f)
-            val cellW = dp(38f)
-            val newIdx = ((x - accentPopupLeftInView - pad) / cellW).toInt().coerceIn(0, accentVariants.lastIndex)
-            if (newIdx != accentSelectedIndex) {
-                accentSelectedIndex = newIdx
-                refreshAccentCellStyles()
+        if (popups.isInAccentPicker) {
+            if (popups.updateAccentSelectionForX(x)) {
                 onStepFeedback()
             }
             return
         }
 
-        val cmd = (kv.spec.action as? KeyAction.CmdKey)?.command
+        val cmd = (kv.spec.action as? QwertyKeyAction.CmdKey)?.command
         val dx = x - downX
         val dy = y - downY
 
         if (cmd == QwertyCommand.SPACE) {
-            if (!inSpaceDrag && abs(dx) >= dp(14f)) {
-                inSpaceDrag = true
-                lastSpaceDragX = x
-            }
-            if (inSpaceDrag) {
-                val step = dp(14f)
-                while (x - lastSpaceDragX >= step) {
-                    onCommand(QwertyCommand.CURSOR_RIGHT)
-                    onStepFeedback()
-                    lastSpaceDragX += step
-                }
-                while (lastSpaceDragX - x >= step) {
-                    onCommand(QwertyCommand.CURSOR_LEFT)
-                    onStepFeedback()
-                    lastSpaceDragX -= step
-                }
-            }
+            handleSpaceDrag(x, dx)
             return
         }
-
         if (cmd == QwertyCommand.BACKSPACE) {
-            if (!inDeleteSlide && dx <= -dp(20f)) {
-                mainHandler.removeCallbacks(deleteRepeatRunnable)
-                deleteRepeatStarted = false
-                inDeleteSlide = true
-                lastDeleteSlideX = x
-                onCommand(QwertyCommand.BACKSPACE)
-                onStepFeedback()
-            }
-            if (inDeleteSlide) {
-                val step = dp(18f)
-                while (lastDeleteSlideX - x >= step) {
-                    onCommand(QwertyCommand.BACKSPACE)
-                    onStepFeedback()
-                    lastDeleteSlideX -= step
-                }
-            }
+            handleDeleteSlide(x, dx)
             return
         }
-
         if (cmd == QwertyCommand.CURSOR_LEFT || cmd == QwertyCommand.CURSOR_RIGHT) {
-            val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
-            val threshold = dp(24f) * scale
-            val resolved = if (kotlin.math.hypot(dx, dy) < threshold) {
-                cmd
-            } else if (abs(dx) >= abs(dy)) {
-                if (dx < 0f) QwertyCommand.CURSOR_LEFT else QwertyCommand.CURSOR_RIGHT
-            } else {
-                if (dy < 0f) QwertyCommand.CURSOR_UP else QwertyCommand.CURSOR_DOWN
-            }
-            if (resolved != activeArrowCommand) {
-                activeArrowCommand = resolved
-                if (!cursorRepeatStarted) {
-                    showArrowPopup(kv, resolved)
-                }
-                onStepFeedback()
-            }
+            handleArrowMove(kv, cmd, dx, dy)
             return
         }
-
         if (cmd == QwertyCommand.MODE_SWITCH || cmd == QwertyCommand.ENTER) {
             if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
                 mainHandler.removeCallbacks(oneHandedLongPressRunnable)
@@ -598,7 +391,69 @@ class QwertyKeyboardView @JvmOverloads constructor(
             return
         }
 
-        val charKey = kv.spec.action as? KeyAction.CharKey ?: return
+        val charKey = kv.spec.action as? QwertyKeyAction.CharKey ?: return
+        handleCharKeyMove(kv, charKey, dx, dy)
+    }
+
+    private fun handleSpaceDrag(x: Float, dx: Float) {
+        if (!inSpaceDrag && abs(dx) >= dp(14f)) {
+            inSpaceDrag = true
+            lastSpaceDragX = x
+        }
+        if (inSpaceDrag) {
+            val step = dp(14f)
+            while (x - lastSpaceDragX >= step) {
+                onCommand(QwertyCommand.CURSOR_RIGHT)
+                onStepFeedback()
+                lastSpaceDragX += step
+            }
+            while (lastSpaceDragX - x >= step) {
+                onCommand(QwertyCommand.CURSOR_LEFT)
+                onStepFeedback()
+                lastSpaceDragX -= step
+            }
+        }
+    }
+
+    private fun handleDeleteSlide(x: Float, dx: Float) {
+        if (!inDeleteSlide && dx <= -dp(20f)) {
+            mainHandler.removeCallbacks(deleteRepeatRunnable)
+            deleteRepeatStarted = false
+            inDeleteSlide = true
+            lastDeleteSlideX = x
+            onCommand(QwertyCommand.BACKSPACE)
+            onStepFeedback()
+        }
+        if (inDeleteSlide) {
+            val step = dp(18f)
+            while (lastDeleteSlideX - x >= step) {
+                onCommand(QwertyCommand.BACKSPACE)
+                onStepFeedback()
+                lastDeleteSlideX -= step
+            }
+        }
+    }
+
+    private fun handleArrowMove(kv: QwertyKeyView, cmd: QwertyCommand, dx: Float, dy: Float) {
+        val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
+        val threshold = dp(24f) * scale
+        val resolved = if (kotlin.math.hypot(dx, dy) < threshold) {
+            cmd
+        } else if (abs(dx) >= abs(dy)) {
+            if (dx < 0f) QwertyCommand.CURSOR_LEFT else QwertyCommand.CURSOR_RIGHT
+        } else {
+            if (dy < 0f) QwertyCommand.CURSOR_UP else QwertyCommand.CURSOR_DOWN
+        }
+        if (resolved != activeArrowCommand) {
+            activeArrowCommand = resolved
+            if (!cursorRepeatStarted) {
+                popups.showArrowPopup(kv, resolved, showPopup)
+            }
+            onStepFeedback()
+        }
+    }
+
+    private fun handleCharKeyMove(kv: QwertyKeyView, charKey: QwertyKeyAction.CharKey, dx: Float, dy: Float) {
         if (abs(dx) >= dp(14f) || abs(dy) >= dp(14f)) {
             mainHandler.removeCallbacks(longPressAccentRunnable)
         }
@@ -609,12 +464,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     upFlickDigitFired = true
                     downFlickUpperFired = false
                     mainHandler.removeCallbacks(longPressAccentRunnable)
-                    popupLabel.text = altUp.toString()
+                    popups.updateKeyPopupText(altUp.toString())
                     onStepFeedback()
                 }
             } else if (upFlickDigitFired && dy > -dp(10f)) {
                 upFlickDigitFired = false
-                popupLabel.text = keyDisplayLabel(kv.spec)
+                popups.updateKeyPopupText(keyDisplayLabel(kv.spec))
             }
         }
         if (mode == QwertyMode.ENGLISH && charKey.lower != charKey.upper) {
@@ -623,12 +478,12 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     downFlickUpperFired = true
                     upFlickDigitFired = false
                     mainHandler.removeCallbacks(longPressAccentRunnable)
-                    popupLabel.text = charKey.upper.toString()
+                    popups.updateKeyPopupText(charKey.upper.toString())
                     onStepFeedback()
                 }
             } else if (downFlickUpperFired && dy < dp(10f)) {
                 downFlickUpperFired = false
-                popupLabel.text = keyDisplayLabel(kv.spec)
+                popups.updateKeyPopupText(keyDisplayLabel(kv.spec))
             }
         }
     }
@@ -647,33 +502,33 @@ class QwertyKeyboardView @JvmOverloads constructor(
             clearActiveState()
             return
         }
-        val pickedAccent = if (inAccentPicker) accentVariants.getOrNull(accentSelectedIndex) else null
+        val pickedAccent = popups.selectedAccentOrNull()
         val wasUpFlickDigit = upFlickDigitFired
         val wasDownFlickUpper = downFlickUpperFired
         val resolvedArrow = activeArrowCommand
         clearActiveState()
         when (val action = kv.spec.action) {
-            is KeyAction.CharKey -> {
+            is QwertyKeyAction.CharKey -> {
                 val ch = when {
                     pickedAccent != null -> pickedAccent
                     wasUpFlickDigit && action.altUp != null -> action.altUp
                     wasDownFlickUpper -> action.upper
-                    shiftState != ShiftState.OFF -> action.upper
+                    renderState.shiftState != QwertyShiftState.OFF -> action.upper
                     else -> action.lower
                 }
                 onChar(ch)
-                if (shiftState == ShiftState.ONCE) {
-                    shiftState = ShiftState.OFF
+                if (renderState.shiftState == QwertyShiftState.ONCE) {
+                    renderState.shiftState = QwertyShiftState.OFF
                     invalidateKeys()
                 }
             }
-            is KeyAction.CmdKey -> {
+            is QwertyKeyAction.CmdKey -> {
                 if (action.command == QwertyCommand.SHIFT) {
                     val now = System.currentTimeMillis()
-                    shiftState = when (shiftState) {
-                        ShiftState.OFF -> ShiftState.ONCE
-                        ShiftState.ONCE -> if (now - lastShiftTapTime < 350L) ShiftState.CAPS else ShiftState.OFF
-                        ShiftState.CAPS -> ShiftState.OFF
+                    renderState.shiftState = when (renderState.shiftState) {
+                        QwertyShiftState.OFF -> QwertyShiftState.ONCE
+                        QwertyShiftState.ONCE -> if (now - lastShiftTapTime < 350L) QwertyShiftState.CAPS else QwertyShiftState.OFF
+                        QwertyShiftState.CAPS -> QwertyShiftState.OFF
                     }
                     lastShiftTapTime = now
                     invalidateKeys()
@@ -690,73 +545,11 @@ class QwertyKeyboardView @JvmOverloads constructor(
         clearActiveState()
     }
 
-    private val cursorRepeatRunnable = object : Runnable {
-        override fun run() {
-            if (!inputAllowed()) {
-                clearActiveState()
-                return
-            }
-            val kv = activeKeyView ?: return
-            val cmd = activeArrowCommand ?: (kv.spec.action as? KeyAction.CmdKey)?.command ?: return
-            if (cmd != QwertyCommand.CURSOR_LEFT &&
-                cmd != QwertyCommand.CURSOR_RIGHT &&
-                cmd != QwertyCommand.CURSOR_UP &&
-                cmd != QwertyCommand.CURSOR_DOWN
-            ) return
-            cursorRepeatStarted = true
-            arrowPopup.dismiss()
-            onCommand(cmd)
-            onStepFeedback()
-            mainHandler.postDelayed(this, 80L)
-        }
-    }
-
-    private val oneHandedLongPressRunnable = Runnable {
-        if (!inputAllowed()) {
-            clearActiveState()
-            return@Runnable
-        }
-        val kv = activeKeyView ?: return@Runnable
-        val cmd = (kv.spec.action as? KeyAction.CmdKey)?.command ?: return@Runnable
-        when (cmd) {
-            QwertyCommand.MODE_SWITCH -> {
-                oneHandedLongPressTriggered = true
-                onStepFeedback()
-                onLongPressLeftHanded()
-            }
-            QwertyCommand.ENTER -> {
-                oneHandedLongPressTriggered = true
-                onStepFeedback()
-                onLongPressRightHanded()
-            }
-            else -> Unit
-        }
-    }
-
-    private fun showArrowPopup(anchor: View, cmd: QwertyCommand) {
-        if (!showPopup || !anchor.isAttachedToWindow || !isAttachedToWindow) return
-        val godanCmd = when (cmd) {
-            QwertyCommand.CURSOR_LEFT -> GodanCommand.CURSOR_LEFT
-            QwertyCommand.CURSOR_RIGHT -> GodanCommand.CURSOR_RIGHT
-            QwertyCommand.CURSOR_UP -> GodanCommand.CURSOR_UP
-            QwertyCommand.CURSOR_DOWN -> GodanCommand.CURSOR_DOWN
-            else -> return
-        }
-        arrowPopup.updateStyle(
-            surfaceColor = palette.popupSurface,
-            textColor = palette.text,
-            accentColor = palette.accent,
-            typeface = customTypeface,
-        )
-        arrowPopup.showArrow(anchor, godanCmd)
-    }
-
     private fun clearActiveState() {
         mainHandler.removeCallbacks(deleteRepeatRunnable)
         mainHandler.removeCallbacks(longPressAccentRunnable)
         mainHandler.removeCallbacks(cursorRepeatRunnable)
         mainHandler.removeCallbacks(oneHandedLongPressRunnable)
-        arrowPopup.dismiss()
         activeKeyView?.let {
             it.isKeyPressed = false
             it.invalidate()
@@ -771,119 +564,11 @@ class QwertyKeyboardView @JvmOverloads constructor(
         activeArrowCommand = null
         upFlickDigitFired = false
         downFlickUpperFired = false
-        inAccentPicker = false
-        accentVariants = emptyList()
-        accentSelectedIndex = 0
-        dismissPopup()
+        popups.dismissAll()
     }
 
-    private fun keyDisplayLabel(spec: KeySpec): String {
-        val action = spec.action
-        if (action is KeyAction.CharKey) {
-            if (shiftState != ShiftState.OFF ||
-                (mode == QwertyMode.ROMAJI_JAPANESE && action.lower != action.upper)
-            ) {
-                return action.upper.toString()
-            }
-        }
-        return spec.label
-    }
-
-    private fun showKeyPopup(kv: QwertyKeyView) {
-        if (!showPopup || !kv.isAttachedToWindow || !isAttachedToWindow) return
-        if (kv.spec.action !is KeyAction.CharKey) return
-        popupLabel.text = keyDisplayLabel(kv.spec)
-        val pw = maxOf(kv.width, dp(44f).toInt())
-        val ph = dp(48f).toInt()
-        kv.getLocationInWindow(anchorLocation)
-        getLocationInWindow(rootLocation)
-        val minX = rootLocation[0] + dp(2f).toInt()
-        val maxX = rootLocation[0] + width - pw - dp(2f).toInt()
-        val x = (anchorLocation[0] + (kv.width - pw) / 2).coerceIn(minX, maxOf(minX, maxX))
-        val y = anchorLocation[1] - ph - dp(6f).toInt()
-
-        if (popupWindow.isShowing) {
-            popupWindow.update(x, y, pw, ph)
-        } else {
-            popupWindow.width = pw
-            popupWindow.height = ph
-            runCatching { popupWindow.showAtLocation(this, Gravity.NO_GRAVITY, x, y) }
-        }
-    }
-
-    private fun showAccentPopup(kv: QwertyKeyView, variants: List<Char>) {
-        if (!kv.isAttachedToWindow || !isAttachedToWindow) return
-        if (popupWindow.isShowing) {
-            runCatching { popupWindow.dismiss() }
-        }
-        inAccentPicker = true
-        accentVariants = variants
-        accentSelectedIndex = 0
-
-        val pad = dp(4f).toInt()
-        val cellW = dp(38f).toInt()
-        val cellH = dp(38f).toInt()
-        accentContainer.setPadding(pad, pad, pad, pad)
-        accentContainer.removeAllViews()
-        accentCellViews.clear()
-        for (ch in variants) {
-            val tv = TextView(context).apply {
-                text = ch.toString()
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                includeFontPadding = false
-            }
-            accentCellViews += tv
-            accentContainer.addView(tv, LinearLayout.LayoutParams(cellW, cellH))
-        }
-        refreshAccentCellStyles()
-
-        val totalW = pad * 2 + cellW * variants.size
-        val totalH = dp(46f).toInt()
-        kv.getLocationInWindow(anchorLocation)
-        getLocationInWindow(rootLocation)
-        val minX = rootLocation[0] + dp(4f).toInt()
-        val maxX = rootLocation[0] + width - totalW - dp(4f).toInt()
-        val x = (anchorLocation[0] + (kv.width - totalW) / 2).coerceIn(minX, maxOf(minX, maxX))
-        val y = anchorLocation[1] - totalH - dp(6f).toInt()
-        accentPopupLeftInView = (x - rootLocation[0]).toFloat()
-
-        if (accentPopupWindow.isShowing) {
-            accentPopupWindow.update(x, y, totalW, totalH)
-        } else {
-            accentPopupWindow.width = totalW
-            accentPopupWindow.height = totalH
-            runCatching { accentPopupWindow.showAtLocation(this, Gravity.NO_GRAVITY, x, y) }
-        }
-    }
-
-    private fun refreshAccentCellStyles() {
-        val baseTf = customTypeface ?: Typeface.SANS_SERIF
-        val boldTf = Typeface.create(baseTf, Typeface.BOLD)
-        accentCellViews.forEachIndexed { index, tv ->
-            val selected = index == accentSelectedIndex
-            tv.setTextColor(palette.text)
-            tv.typeface = if (selected) boldTf else baseTf
-            tv.background = if (selected) {
-                GradientDrawable().apply {
-                    cornerRadius = dp(10f)
-                    setColor(palette.candidateHighlight)
-                }
-            } else {
-                null
-            }
-        }
-    }
-
-    private fun dismissPopup() {
-        if (popupWindow.isShowing) {
-            runCatching { popupWindow.dismiss() }
-        }
-        if (accentPopupWindow.isShowing) {
-            runCatching { accentPopupWindow.dismiss() }
-        }
-        arrowPopup.dismiss()
-    }
+    private fun keyDisplayLabel(spec: QwertyKeySpec): String =
+        QwertyLayoutCatalog.displayLabel(spec, mode, renderState.shiftState)
 
     private fun findKeyAt(x: Float, y: Float): QwertyKeyView? {
         for (row in rowKeyViews) {
@@ -915,222 +600,6 @@ class QwertyKeyboardView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    private inner class QwertyKeyView(val spec: KeySpec) : View(context) {
-        var isKeyPressed: Boolean = false
-        private val rect = RectF()
-        private val shadowRect = RectF()
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val iconPath = Path()
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-        }
-        private val subHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.RIGHT
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            if (spec.isEnter) {
-                KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, rect)
-            } else if (spec.isSpace && !showKeyBorders) {
-                val spaceW = (w - dp(10f)).coerceAtLeast(dp(44f))
-                val spaceH = dp(28f).coerceAtMost((h - dp(8f)).coerceAtLeast(dp(22f)))
-                val cx = w * 0.5f
-                val cy = h * 0.5f
-                rect.set(cx - spaceW * 0.5f, cy - spaceH * 0.5f, cx + spaceW * 0.5f, cy + spaceH * 0.5f)
-            } else {
-                val padX = dp(2.4f)
-                val padY = dp(3.5f)
-                rect.set(padX, padY, w - padX, h - padY)
-            }
-            val radius = when {
-                spec.isEnter -> min(rect.width(), rect.height()) * 0.5f
-                spec.isSpace -> dp(6f)
-                else -> dp(7f)
-            }
-
-            val cmd = (spec.action as? KeyAction.CmdKey)?.command
-            val isShiftActive = cmd == QwertyCommand.SHIFT && shiftState != ShiftState.OFF
-            val baseColor = when {
-                spec.isEnter -> palette.enterKey
-                isShiftActive -> palette.accent
-                spec.isSpecial -> palette.specialKey
-                else -> palette.key
-            }
-            val fill = if (isKeyPressed) {
-                when {
-                    spec.isEnter -> palette.enterKeyPressed
-                    spec.isSpecial -> palette.specialKeyPressed
-                    else -> palette.keyPressed
-                }
-            } else {
-                baseColor
-            }
-
-            if (showKeyBorders) {
-                shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-                shadowPaint.color = palette.keyShadow
-                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
-
-                bgPaint.color = fill
-                canvas.drawRoundRect(rect, radius, radius, bgPaint)
-            } else {
-                val flatFill = when {
-                    spec.isEnter || isShiftActive || isKeyPressed -> fill
-                    spec.isSpace -> ColorUtils.setAlphaComponent(palette.specialKey, 165)
-                    else -> 0
-                }
-                if (flatFill != 0) {
-                    bgPaint.color = flatFill
-                    canvas.drawRoundRect(rect, radius, radius, bgPaint)
-                }
-            }
-
-            val ink = when {
-                spec.isEnter -> palette.enterText
-                isShiftActive -> palette.enterText
-                spec.isSpace -> palette.text
-                else -> palette.text
-            }
-
-            val cx = rect.centerX()
-            val cy = rect.centerY()
-            val minDim = min(rect.width(), rect.height())
-            val stroke = dp(1.85f)
-
-            when (cmd) {
-                QwertyCommand.SHIFT -> {
-                    KeyboardKeyIcons.drawShift(
-                        canvas, cx, cy, minDim * 0.21f,
-                        filled = shiftState != ShiftState.OFF,
-                        capsLock = shiftState == ShiftState.CAPS,
-                        ink = ink,
-                        strokeWidth = dp(1.75f),
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                    return
-                }
-                QwertyCommand.BACKSPACE -> {
-                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, minDim * 0.21f, ink, dp(1.75f), iconPaint, iconPath)
-                    return
-                }
-                QwertyCommand.SHOW_IME_PICKER -> {
-                    KeyboardKeyIcons.drawGlobe(canvas, cx, cy, minDim * 0.27f, ink, stroke, iconPaint)
-                    return
-                }
-                QwertyCommand.CURSOR_LEFT -> {
-                    KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
-                        pointRight = false,
-                        ink = ink,
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                    return
-                }
-                QwertyCommand.CURSOR_RIGHT -> {
-                    KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
-                        pointRight = true,
-                        ink = ink,
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                    return
-                }
-                QwertyCommand.MODE_SWITCH -> {
-                    textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                    val smallSize = sp(13.5f)
-                    val largeSize = sp(22f)
-                    val isEn = mode == QwertyMode.ENGLISH
-                    textPaint.textSize = if (isEn) smallSize else largeSize
-                    val wJp = textPaint.measureText("あ")
-                    textPaint.textSize = if (isEn) largeSize else smallSize
-                    val wEn = textPaint.measureText("a")
-                    val startX = cx - (wJp + wEn) * 0.5f
-                    textPaint.textAlign = Paint.Align.LEFT
-
-                    textPaint.textSize = if (isEn) smallSize else largeSize
-                    val fmJp = textPaint.fontMetrics
-                    val baseJp = cy - (fmJp.ascent + fmJp.descent) * 0.5f
-                    textPaint.color = if (isEn) ColorUtils.setAlphaComponent(ink, 110) else ink
-                    canvas.drawText("あ", startX, baseJp, textPaint)
-
-                    textPaint.textSize = if (isEn) largeSize else smallSize
-                    val fmEn = textPaint.fontMetrics
-                    val baseEn = cy - (fmEn.ascent + fmEn.descent) * 0.5f
-                    textPaint.color = if (isEn) ink else ColorUtils.setAlphaComponent(ink, 110)
-                    canvas.drawText("a", startX + wJp, baseEn, textPaint)
-
-                    textPaint.textAlign = Paint.Align.CENTER
-                    return
-                }
-                QwertyCommand.ENTER -> {
-                    val enterIconR = KeyboardKeyIcons.enterPillIconRadius(rect)
-                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, enterIconR, enterAction, ink, dp(2.0f), iconPaint, iconPath)
-                    return
-                }
-                else -> Unit
-            }
-
-            val displayText = when {
-                spec.isSpace -> when {
-                    mode == QwertyMode.ROMAJI_JAPANESE && hasComposingText -> "変換"
-                    mode == QwertyMode.ROMAJI_JAPANESE -> "日本語"
-                    else -> "English"
-                }
-                else -> keyDisplayLabel(spec)
-            }
-
-            textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-            textPaint.color = ink
-            textPaint.textSize = when {
-                spec.isSpace -> sp(13f)
-                cmd == QwertyCommand.SYMBOL_LAYER -> sp(16f)
-                displayText == "、" || displayText == "。" -> sp(20f)
-                displayText.length >= 2 -> sp(14.5f)
-                else -> sp(25f)
-            }
-            if (displayText == "、" || displayText == "。") {
-                KeyboardKeyIcons.drawJapanesePunctuationFrame(
-                    canvas = canvas,
-                    cx = cx,
-                    cy = cy,
-                    boxHalf = textPaint.textSize * 0.43f,
-                    ink = ColorUtils.setAlphaComponent(ink, 175),
-                    strokeWidth = dp(1.1f),
-                    paint = iconPaint,
-                    path = iconPath,
-                )
-            }
-            val fm = textPaint.fontMetrics
-            val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
-            canvas.drawText(displayText, cx, baseline, textPaint)
-
-            if (spec.action is KeyAction.CharKey && spec.action.altUp != null) {
-                subHintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                subHintPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
-                subHintPaint.textSize = sp(10.5f)
-                val sfm = subHintPaint.fontMetrics
-                canvas.drawText(
-                    spec.action.altUp.toString(),
-                    rect.right - dp(3.5f),
-                    rect.top + dp(2f) - sfm.ascent,
-                    subHintPaint,
-                )
-            }
-        }
-    }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
-    private fun sp(value: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 }

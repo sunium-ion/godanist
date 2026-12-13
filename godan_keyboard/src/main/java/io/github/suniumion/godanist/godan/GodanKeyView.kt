@@ -276,25 +276,16 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.MODE_SWITCH -> {
-                val large = sp(20f)
-                val small = sp(13f)
-                centerPaint.textSize = large
-                val wJp = centerPaint.measureText("あ")
-                centerPaint.textSize = small
-                val wEn = centerPaint.measureText("a")
-                val startX = cx - (wJp + wEn) * 0.5f
-                centerPaint.textAlign = Paint.Align.LEFT
-
-                centerPaint.textSize = large
-                val fmJp = centerPaint.fontMetrics
-                centerPaint.color = ink
-                canvas.drawText("あ", startX, cy - (fmJp.ascent + fmJp.descent) * 0.5f, centerPaint)
-
-                centerPaint.textSize = small
-                val fmEn = centerPaint.fontMetrics
-                centerPaint.color = ColorUtils.setAlphaComponent(ink, 110)
-                canvas.drawText("a", startX + wJp, cy - (fmEn.ascent + fmEn.descent) * 0.5f, centerPaint)
-                centerPaint.textAlign = Paint.Align.CENTER
+                KeyboardKeyIcons.drawModeSwitchLabel(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = cy,
+                    isJapaneseActive = true,
+                    largeSizePx = sp(20f),
+                    smallSizePx = sp(13f),
+                    ink = ink,
+                    paint = centerPaint,
+                )
                 return
             }
         }

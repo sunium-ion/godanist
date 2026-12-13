@@ -5,49 +5,20 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.graphics.ColorUtils
 import io.github.suniumion.godanist.godan.GodanCommand
 import io.github.suniumion.godanist.godan.GodanDirection
 import io.github.suniumion.godanist.godan.GodanFlickPopup
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
-import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.min
-
-enum class FlickKeyboardMode {
-    JAPANESE,
-    ENGLISH,
-}
-
-enum class FlickCommand {
-    UNDO,
-    BACKSPACE,
-    CURSOR_LEFT,
-    CURSOR_RIGHT,
-    CURSOR_UP,
-    CURSOR_DOWN,
-    SYMBOL_LAYER,
-    MODE_SWITCH,
-    SPACE,
-    ENTER,
-    KANA_MOD_CYCLE,
-    KANA_MOD_DAKUTEN,
-    KANA_MOD_HANDAKUTEN,
-    KANA_MOD_SMALL,
-    CASE_TOGGLE,
-}
 
 /**
  * Gboard-compliant 12-key flick keyboard supporting both Japanese kana flick and English 12-key flick.
@@ -59,45 +30,18 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     enum class ShiftState { OFF, ONCE, CAPS }
 
-    private sealed interface SlotAction {
-        data class Literal(val text: String) : SlotAction
-        data class Cmd(val command: FlickCommand) : SlotAction
-    }
-
-    private data class FlickSlot(
-        val label: String,
-        val action: SlotAction,
+    private val renderState = FlickRenderState(
+        palette = GboardDefaultPalette.forNightMode(
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+        ),
     )
 
-    private data class FlickKeySpec(
-        val col: Int,
-        val row: Int,
-        val rowSpan: Int = 1,
-        val isSpecial: Boolean = false,
-        val isEnter: Boolean = false,
-        val isSpace: Boolean = false,
-        val isLetterGroup: Boolean = false,
-        val subHint: String = "",
-        val center: FlickSlot,
-        val left: FlickSlot? = null,
-        val up: FlickSlot? = null,
-        val right: FlickSlot? = null,
-        val down: FlickSlot? = null,
-    ) {
-        fun slotFor(dir: GodanDirection): FlickSlot? = when (dir) {
-            GodanDirection.CENTER -> center
-            GodanDirection.LEFT -> left
-            GodanDirection.UP -> up
-            GodanDirection.RIGHT -> right
-            GodanDirection.DOWN -> down
-        }
-    }
-
-    var mode: FlickKeyboardMode = FlickKeyboardMode.JAPANESE
+    var mode: FlickKeyboardMode
+        get() = renderState.mode
         set(value) {
-            if (field != value) {
-                field = value
-                shiftState = ShiftState.OFF
+            if (renderState.mode != value) {
+                renderState.mode = value
+                renderState.shiftState = ShiftState.OFF
                 rebuildKeys()
             }
         }
@@ -109,44 +53,50 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (!value) popup.dismiss()
             }
         }
-    var showFlickGuide: Boolean = true
+
+    var showFlickGuide: Boolean
+        get() = renderState.showFlickGuide
         set(value) {
-            if (field != value) {
-                field = value
-                keyViews.forEach { it.invalidate() }
+            if (renderState.showFlickGuide != value) {
+                renderState.showFlickGuide = value
+                invalidateKeys()
             }
         }
 
-    var showKeyBorders: Boolean = false
+    var showKeyBorders: Boolean
+        get() = renderState.showKeyBorders
         set(value) {
-            if (field != value) {
-                field = value
-                keyViews.forEach { it.invalidate() }
+            if (renderState.showKeyBorders != value) {
+                renderState.showKeyBorders = value
+                invalidateKeys()
                 invalidate()
             }
         }
 
-    var useHalfWidthSpace: Boolean = false
+    var useHalfWidthSpace: Boolean
+        get() = renderState.useHalfWidthSpace
         set(value) {
-            if (field != value) {
-                field = value
-                keyViews.forEach { it.invalidate() }
+            if (renderState.useHalfWidthSpace != value) {
+                renderState.useHalfWidthSpace = value
+                invalidateKeys()
             }
         }
 
-    var hasComposingText: Boolean = false
+    var hasComposingText: Boolean
+        get() = renderState.hasComposingText
         set(value) {
-            if (field != value) {
-                field = value
-                keyViews.forEach { it.invalidate() }
+            if (renderState.hasComposingText != value) {
+                renderState.hasComposingText = value
+                invalidateKeys()
             }
         }
 
-    var enterAction: EnterAction = EnterAction.NEWLINE
+    var enterAction: EnterAction
+        get() = renderState.enterAction
         set(value) {
-            if (field != value) {
-                field = value
-                keyViews.forEach { it.invalidate() }
+            if (renderState.enterAction != value) {
+                renderState.enterAction = value
+                invalidateKeys()
             }
         }
 
@@ -163,7 +113,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     var onLongPressLeftHanded: () -> Unit = {}
     var onLongPressRightHanded: () -> Unit = {}
 
-    private var shiftState: ShiftState = ShiftState.OFF
     private var lastShiftTapTime: Long = 0L
 
     private var keys: List<FlickKeySpec> = emptyList()
@@ -176,11 +125,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val colDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = dp(1f).coerceAtLeast(1f)
     }
-
-    private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
-    )
-    private var keyboardTypeface: Typeface? = null
 
     private var activePointerId: Int? = null
     private var activeKey: FlickKeyView? = null
@@ -197,7 +141,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private val deleteRepeatRunnable = Runnable {
         val current = activeKey ?: return@Runnable
-        if ((current.spec.center.action as? SlotAction.Cmd)?.command == FlickCommand.BACKSPACE &&
+        if ((current.spec.center.action as? FlickSlotAction.Cmd)?.command == FlickCommand.BACKSPACE &&
             !inDeleteSlide && inputAllowed()
         ) {
             deleteRepeatStarted = true
@@ -213,7 +157,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             cursorRepeatStarted = true
             popup.dismiss()
             val slot = current.spec.slotFor(activeDirection) ?: current.spec.center
-            val cmd = (slot.action as? SlotAction.Cmd)?.command ?: return
+            val cmd = (slot.action as? FlickSlotAction.Cmd)?.command ?: return
             onCommand(cmd)
             onStepFeedback()
             mainHandler.postDelayed(this, 80L)
@@ -223,7 +167,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val oneHandedLongPressRunnable = Runnable {
         val current = activeKey ?: return@Runnable
         if (!inputAllowed() || activeDirection != GodanDirection.CENTER) return@Runnable
-        val cmd = (current.spec.center.action as? SlotAction.Cmd)?.command ?: return@Runnable
+        val cmd = (current.spec.center.action as? FlickSlotAction.Cmd)?.command ?: return@Runnable
         when (cmd) {
             FlickCommand.MODE_SWITCH -> {
                 oneHandedLongPressTriggered = true
@@ -249,59 +193,61 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun setPalette(palette: GboardDefaultPalette.Palette) {
-        this.palette = palette
+        renderState.palette = palette
         applyPalette()
     }
 
     fun setKeyboardFont(typeface: Typeface?) {
-        keyboardTypeface = typeface
+        renderState.customTypeface = typeface
         popup.updateStyle(
-            surfaceColor = palette.popupSurface,
-            textColor = palette.text,
-            accentColor = palette.accent,
+            surfaceColor = renderState.palette.popupSurface,
+            textColor = renderState.palette.text,
+            accentColor = renderState.palette.accent,
             typeface = typeface,
         )
-        keyViews.forEach {
-            it.customTypeface = typeface
-            it.invalidate()
-        }
+        invalidateKeys()
     }
 
     fun resetShiftIfOnce() {
-        if (shiftState == ShiftState.ONCE) {
-            shiftState = ShiftState.OFF
-            keyViews.forEach { it.invalidate() }
+        if (renderState.shiftState == ShiftState.ONCE) {
+            renderState.shiftState = ShiftState.OFF
+            invalidateKeys()
         }
     }
 
     fun setShiftOnceIfOff() {
-        if (mode == FlickKeyboardMode.ENGLISH && shiftState == ShiftState.OFF) {
-            shiftState = ShiftState.ONCE
-            keyViews.forEach { it.invalidate() }
+        if (mode == FlickKeyboardMode.ENGLISH && renderState.shiftState == ShiftState.OFF) {
+            renderState.shiftState = ShiftState.ONCE
+            invalidateKeys()
         }
     }
 
     fun cycleShiftFromCaseToggle() {
         val now = System.currentTimeMillis()
-        shiftState = when (shiftState) {
+        renderState.shiftState = when (renderState.shiftState) {
             ShiftState.OFF -> ShiftState.ONCE
             ShiftState.ONCE -> if (now - lastShiftTapTime < 350L) ShiftState.CAPS else ShiftState.OFF
             ShiftState.CAPS -> ShiftState.OFF
         }
         lastShiftTapTime = now
+        invalidateKeys()
+    }
+
+    private fun invalidateKeys() {
         keyViews.forEach { it.invalidate() }
     }
 
     private fun applyPalette() {
+        val palette = renderState.palette
         setBackgroundColor(palette.background)
         colDividerPaint.color = palette.candidateDivider
         popup.updateStyle(
             surfaceColor = palette.popupSurface,
             textColor = palette.text,
             accentColor = palette.accent,
-            typeface = keyboardTypeface,
+            typeface = renderState.customTypeface,
         )
-        keyViews.forEach { it.invalidate() }
+        invalidateKeys()
         invalidate()
     }
 
@@ -309,205 +255,14 @@ class FlickKeyboardView @JvmOverloads constructor(
         clearActiveKeyState()
         removeAllViews()
         keyViews.clear()
-        keys = if (mode == FlickKeyboardMode.JAPANESE) buildJapaneseKeys() else buildEnglishKeys()
+        keys = FlickLayoutCatalog.buildKeys(mode)
         for (spec in keys) {
-            val kv = FlickKeyView(spec).apply {
-                customTypeface = keyboardTypeface
-            }
+            val kv = FlickKeyView(context, spec, renderState) { activeDirection }
             keyViews += kv
             addView(kv)
         }
         requestLayout()
     }
-
-    private fun buildJapaneseKeys(): List<FlickKeySpec> = listOf(
-        // Left column
-        FlickKeySpec(
-            col = 0, row = 0, isSpecial = true,
-            center = FlickSlot("↶", SlotAction.Cmd(FlickCommand.UNDO)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 1, isSpecial = true,
-            center = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            left = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            up = FlickSlot("▲", SlotAction.Cmd(FlickCommand.CURSOR_UP)),
-            right = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            down = FlickSlot("▼", SlotAction.Cmd(FlickCommand.CURSOR_DOWN)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 2, isSpecial = true,
-            center = FlickSlot("!?#", SlotAction.Cmd(FlickCommand.SYMBOL_LAYER)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 3, isSpecial = true,
-            center = FlickSlot("あa", SlotAction.Cmd(FlickCommand.MODE_SWITCH)),
-        ),
-        // Kana 3x4 grid
-        kanaKey(1, 0, "あ", "い", "う", "え", "お"),
-        kanaKey(2, 0, "か", "き", "く", "け", "こ"),
-        kanaKey(3, 0, "さ", "し", "す", "せ", "そ"),
-        kanaKey(1, 1, "た", "ち", "つ", "て", "と"),
-        kanaKey(2, 1, "な", "に", "ぬ", "ね", "の"),
-        kanaKey(3, 1, "は", "ひ", "ふ", "へ", "ほ"),
-        kanaKey(1, 2, "ま", "み", "む", "め", "も"),
-        kanaKey(2, 2, "や", "「", "ゆ", "」", "よ"),
-        kanaKey(3, 2, "ら", "り", "る", "れ", "ろ"),
-        FlickKeySpec(
-            col = 1, row = 3, isSpecial = true,
-            center = FlickSlot("゛゜小", SlotAction.Cmd(FlickCommand.KANA_MOD_CYCLE)),
-            left = FlickSlot("゛", SlotAction.Cmd(FlickCommand.KANA_MOD_DAKUTEN)),
-            up = FlickSlot("゜", SlotAction.Cmd(FlickCommand.KANA_MOD_HANDAKUTEN)),
-            right = FlickSlot("小", SlotAction.Cmd(FlickCommand.KANA_MOD_SMALL)),
-        ),
-        kanaKey(2, 3, "わ", "を", "ん", "ー", "〜"),
-        FlickKeySpec(
-            col = 3, row = 3,
-            center = FlickSlot("、", SlotAction.Literal("、")),
-            left = FlickSlot("。", SlotAction.Literal("。")),
-            up = FlickSlot("?", SlotAction.Literal("?")),
-            right = FlickSlot("!", SlotAction.Literal("!")),
-            down = FlickSlot("…", SlotAction.Literal("…")),
-            subHint = "。?!",
-        ),
-        // Right column
-        FlickKeySpec(
-            col = 4, row = 0, isSpecial = true,
-            center = FlickSlot("⌫", SlotAction.Cmd(FlickCommand.BACKSPACE)),
-        ),
-        FlickKeySpec(
-            col = 4, row = 1, isSpecial = true,
-            center = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            left = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            up = FlickSlot("▲", SlotAction.Cmd(FlickCommand.CURSOR_UP)),
-            right = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            down = FlickSlot("▼", SlotAction.Cmd(FlickCommand.CURSOR_DOWN)),
-        ),
-        FlickKeySpec(
-            col = 4, row = 2, isSpecial = true, isSpace = true,
-            center = FlickSlot("空白", SlotAction.Cmd(FlickCommand.SPACE)),
-        ),
-        FlickKeySpec(
-            col = 4, row = 3, isSpecial = true, isEnter = true,
-            center = FlickSlot("Enter", SlotAction.Cmd(FlickCommand.ENTER)),
-        ),
-    )
-
-    private fun buildEnglishKeys(): List<FlickKeySpec> = listOf(
-        // Left column
-        FlickKeySpec(
-            col = 0, row = 0, isSpecial = true,
-            center = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            left = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            up = FlickSlot("▲", SlotAction.Cmd(FlickCommand.CURSOR_UP)),
-            right = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            down = FlickSlot("▼", SlotAction.Cmd(FlickCommand.CURSOR_DOWN)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 1, isSpecial = true,
-            center = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            left = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
-            up = FlickSlot("▲", SlotAction.Cmd(FlickCommand.CURSOR_UP)),
-            right = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
-            down = FlickSlot("▼", SlotAction.Cmd(FlickCommand.CURSOR_DOWN)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 2, isSpecial = true,
-            center = FlickSlot("!?#", SlotAction.Cmd(FlickCommand.SYMBOL_LAYER)),
-        ),
-        FlickKeySpec(
-            col = 0, row = 3, isSpecial = true,
-            center = FlickSlot("あa", SlotAction.Cmd(FlickCommand.MODE_SWITCH)),
-        ),
-        // English 3x4 grid
-        FlickKeySpec(
-            col = 1, row = 0,
-            center = FlickSlot("@", SlotAction.Literal("@")),
-            left = FlickSlot("#", SlotAction.Literal("#")),
-            up = FlickSlot("/", SlotAction.Literal("/")),
-            right = FlickSlot("&", SlotAction.Literal("&")),
-            down = FlickSlot("_", SlotAction.Literal("_")),
-            subHint = "#/",
-        ),
-        englishGroupKey(2, 0, "a", "b", "c", null),
-        englishGroupKey(3, 0, "d", "e", "f", null),
-        englishGroupKey(1, 1, "g", "h", "i", null),
-        englishGroupKey(2, 1, "j", "k", "l", null),
-        englishGroupKey(3, 1, "m", "n", "o", null),
-        englishGroupKey(1, 2, "p", "q", "r", "s"),
-        englishGroupKey(2, 2, "t", "u", "v", null),
-        englishGroupKey(3, 2, "w", "x", "y", "z"),
-        FlickKeySpec(
-            col = 1, row = 3, isSpecial = true,
-            center = FlickSlot("a/A", SlotAction.Cmd(FlickCommand.CASE_TOGGLE)),
-        ),
-        FlickKeySpec(
-            col = 2, row = 3,
-            center = FlickSlot("'", SlotAction.Literal("'")),
-            left = FlickSlot("-", SlotAction.Literal("-")),
-            up = FlickSlot(".", SlotAction.Literal(".")),
-            right = FlickSlot(",", SlotAction.Literal(",")),
-            down = FlickSlot("/", SlotAction.Literal("/")),
-            subHint = "-.,",
-        ),
-        FlickKeySpec(
-            col = 3, row = 3,
-            center = FlickSlot("?", SlotAction.Literal("?")),
-            left = FlickSlot("!", SlotAction.Literal("!")),
-            up = FlickSlot(":", SlotAction.Literal(":")),
-            right = FlickSlot(";", SlotAction.Literal(";")),
-            down = FlickSlot("\"", SlotAction.Literal("\"")),
-            subHint = "!:",
-        ),
-        // Right column
-        FlickKeySpec(
-            col = 4, row = 0, isSpecial = true,
-            center = FlickSlot("⌫", SlotAction.Cmd(FlickCommand.BACKSPACE)),
-        ),
-        FlickKeySpec(
-            col = 4, row = 1, isSpecial = true, isSpace = true,
-            center = FlickSlot("Space", SlotAction.Cmd(FlickCommand.SPACE)),
-        ),
-        FlickKeySpec(
-            col = 4, row = 2, rowSpan = 2, isSpecial = true, isEnter = true,
-            center = FlickSlot("Enter", SlotAction.Cmd(FlickCommand.ENTER)),
-        ),
-    )
-
-    private fun kanaKey(
-        col: Int,
-        row: Int,
-        c: String,
-        l: String,
-        u: String,
-        r: String,
-        d: String,
-    ): FlickKeySpec = FlickKeySpec(
-        col = col,
-        row = row,
-        center = FlickSlot(c, SlotAction.Literal(c)),
-        left = FlickSlot(l, SlotAction.Literal(l)),
-        up = FlickSlot(u, SlotAction.Literal(u)),
-        right = FlickSlot(r, SlotAction.Literal(r)),
-        down = FlickSlot(d, SlotAction.Literal(d)),
-    )
-
-    private fun englishGroupKey(
-        col: Int,
-        row: Int,
-        c: String,
-        l: String,
-        u: String,
-        r: String?,
-    ): FlickKeySpec = FlickKeySpec(
-        col = col,
-        row = row,
-        isLetterGroup = true,
-        subHint = if (r != null) "$c$l$u$r" else "$c$l$u",
-        center = FlickSlot(c, SlotAction.Literal(c)),
-        left = FlickSlot(l, SlotAction.Literal(l)),
-        up = FlickSlot(u, SlotAction.Literal(u)),
-        right = r?.let { FlickSlot(it, SlotAction.Literal(it)) },
-    )
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -642,7 +397,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         onKeyTouchFeedback()
         updatePopupForActiveKey()
 
-        val cmd = (hitKey.spec.center.action as? SlotAction.Cmd)?.command
+        val cmd = (hitKey.spec.center.action as? FlickSlotAction.Cmd)?.command
         if (cmd == FlickCommand.BACKSPACE) {
             mainHandler.postDelayed(deleteRepeatRunnable, longPressTimeoutMs)
         } else if (isCursorKey(hitKey.spec)) {
@@ -654,7 +409,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun handleMove(x: Float, y: Float) {
         val key = activeKey ?: return
-        val cmd = (key.spec.center.action as? SlotAction.Cmd)?.command
+        val cmd = (key.spec.center.action as? FlickSlotAction.Cmd)?.command
         val dx = x - downX
         val dy = y - downY
 
@@ -742,7 +497,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
         val slot = key.spec.slotFor(activeDirection) ?: key.spec.center
-        val cmd = (slot.action as? SlotAction.Cmd)?.command
+        val cmd = (slot.action as? FlickSlotAction.Cmd)?.command
         if (cmd == FlickCommand.SPACE || cmd == FlickCommand.ENTER || cmd == FlickCommand.BACKSPACE ||
             cmd == FlickCommand.MODE_SWITCH || cmd == FlickCommand.SYMBOL_LAYER || cmd == FlickCommand.UNDO ||
             cmd == FlickCommand.CASE_TOGGLE
@@ -761,7 +516,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             popup.showArrow(key, arrowCmd)
             return
         }
-        val label = if (key.spec.isLetterGroup && shiftState != ShiftState.OFF) {
+        val label = if (key.spec.isLetterGroup && renderState.shiftState != ShiftState.OFF) {
             slot.label.uppercase()
         } else {
             slot.label
@@ -783,19 +538,19 @@ class FlickKeyboardView @JvmOverloads constructor(
         clearActiveKeyState()
         val slot = key.spec.slotFor(dir) ?: key.spec.center
         when (val action = slot.action) {
-            is SlotAction.Literal -> {
-                val out = if (key.spec.isLetterGroup && shiftState != ShiftState.OFF) {
+            is FlickSlotAction.Literal -> {
+                val out = if (key.spec.isLetterGroup && renderState.shiftState != ShiftState.OFF) {
                     action.text.uppercase()
                 } else {
                     action.text
                 }
                 onLiteral(out)
-                if (key.spec.isLetterGroup && shiftState == ShiftState.ONCE) {
-                    shiftState = ShiftState.OFF
-                    keyViews.forEach { it.invalidate() }
+                if (key.spec.isLetterGroup && renderState.shiftState == ShiftState.ONCE) {
+                    renderState.shiftState = ShiftState.OFF
+                    invalidateKeys()
                 }
             }
-            is SlotAction.Cmd -> onCommand(action.command)
+            is FlickSlotAction.Cmd -> onCommand(action.command)
         }
     }
 
@@ -846,7 +601,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun isCursorKey(spec: FlickKeySpec): Boolean {
-        val cmd = (spec.center.action as? SlotAction.Cmd)?.command
+        val cmd = (spec.center.action as? FlickSlotAction.Cmd)?.command
         return cmd == FlickCommand.CURSOR_LEFT || cmd == FlickCommand.CURSOR_RIGHT
     }
 
@@ -855,255 +610,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             x >= kv.left && x < kv.right && y >= kv.top && y < kv.bottom
         }
 
-    private inner class FlickKeyView(val spec: FlickKeySpec) : View(context) {
-        var isKeyPressed: Boolean = false
-        var customTypeface: Typeface? = null
-
-        private val rect = RectF()
-        private val shadowRect = RectF()
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val iconPath = Path()
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            if (spec.isEnter) {
-                KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, rect)
-            } else {
-                val padX = dp(3f)
-                val padY = dp(3.5f)
-                rect.set(padX, padY, w - padX, h - padY)
-            }
-            val radius = if (spec.isEnter) min(rect.width(), rect.height()) * 0.5f else dp(8f)
-
-            val baseFill = when {
-                spec.isEnter -> palette.enterKey
-                spec.isSpecial -> palette.specialKey
-                else -> palette.key
-            }
-            val fill = if (isKeyPressed) {
-                when {
-                    spec.isEnter -> palette.enterKeyPressed
-                    spec.isSpecial -> palette.specialKeyPressed
-                    else -> palette.keyPressed
-                }
-            } else {
-                baseFill
-            }
-
-            if (showKeyBorders) {
-                shadowRect.set(rect.left, rect.top + dp(1f), rect.right, rect.bottom + dp(1f))
-                shadowPaint.color = palette.keyShadow
-                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
-                bgPaint.color = fill
-                canvas.drawRoundRect(rect, radius, radius, bgPaint)
-            } else if (spec.isEnter || isKeyPressed) {
-                bgPaint.color = fill
-                canvas.drawRoundRect(rect, radius, radius, bgPaint)
-            }
-
-            val ink = when {
-                spec.isEnter -> palette.enterText
-                else -> palette.text
-            }
-
-            val cx = rect.centerX()
-            val cy = rect.centerY()
-            val minDim = min(rect.width(), rect.height())
-            val cmd = (spec.center.action as? SlotAction.Cmd)?.command
-
-            when (cmd) {
-                FlickCommand.ENTER -> {
-                    val r = KeyboardKeyIcons.enterPillIconRadius(rect)
-                    KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, dp(2.0f), iconPaint, iconPath)
-                    return
-                }
-                FlickCommand.BACKSPACE -> {
-                    KeyboardKeyIcons.drawBackspace(canvas, cx, cy, min(dp(11.5f), minDim * 0.23f), ink, dp(1.85f), iconPaint, iconPath)
-                    return
-                }
-                FlickCommand.UNDO -> {
-                    KeyboardKeyIcons.drawUndo(canvas, cx, cy, min(dp(11.0f), minDim * 0.23f), ink, dp(2.0f), iconPaint, iconPath)
-                    return
-                }
-                FlickCommand.CURSOR_LEFT, FlickCommand.CURSOR_RIGHT -> {
-                    KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
-                        pointRight = (cmd == FlickCommand.CURSOR_RIGHT),
-                        ink = ink,
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                    return
-                }
-                FlickCommand.SPACE -> {
-                    if (mode == FlickKeyboardMode.JAPANESE && hasComposingText) {
-                        centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                        centerPaint.textSize = sp(15f)
-                        centerPaint.color = ink
-                        val fm = centerPaint.fontMetrics
-                        canvas.drawText("変換", cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
-                    } else {
-                        KeyboardKeyIcons.drawSpaceBar(
-                            canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect, resources.displayMetrics.density),
-                            ink, dp(2.0f), iconPaint, iconPath,
-                            isHalfWidth = (mode == FlickKeyboardMode.ENGLISH) || useHalfWidthSpace,
-                        )
-                    }
-                    return
-                }
-                FlickCommand.MODE_SWITCH -> {
-                    centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                    val isJp = mode == FlickKeyboardMode.JAPANESE
-                    val large = sp(20f)
-                    val small = sp(13f)
-                    centerPaint.textSize = if (isJp) large else small
-                    val wJp = centerPaint.measureText("あ")
-                    centerPaint.textSize = if (isJp) small else large
-                    val wEn = centerPaint.measureText("a")
-                    val startX = cx - (wJp + wEn) * 0.5f
-                    centerPaint.textAlign = Paint.Align.LEFT
-
-                    centerPaint.textSize = if (isJp) large else small
-                    val fmJp = centerPaint.fontMetrics
-                    centerPaint.color = if (isJp) ink else ColorUtils.setAlphaComponent(ink, 110)
-                    canvas.drawText("あ", startX, cy - (fmJp.ascent + fmJp.descent) * 0.5f, centerPaint)
-
-                    centerPaint.textSize = if (isJp) small else large
-                    val fmEn = centerPaint.fontMetrics
-                    centerPaint.color = if (isJp) ColorUtils.setAlphaComponent(ink, 110) else ink
-                    canvas.drawText("a", startX + wJp, cy - (fmEn.ascent + fmEn.descent) * 0.5f, centerPaint)
-
-                    centerPaint.textAlign = Paint.Align.CENTER
-                    return
-                }
-                else -> Unit
-            }
-
-            // Standard text / letter group keys
-            centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-            val mainText = if (spec.isLetterGroup && shiftState != ShiftState.OFF) {
-                spec.center.label.uppercase()
-            } else {
-                spec.center.label
-            }
-            val subText = if (spec.isLetterGroup && shiftState != ShiftState.OFF) {
-                spec.subHint.uppercase()
-            } else {
-                spec.subHint
-            }
-
-            if (spec.isLetterGroup) {
-                centerPaint.textSize = sp(20f)
-                centerPaint.color = ink
-                val fm = centerPaint.fontMetrics
-                val mainY = if (showFlickGuide && subText.isNotEmpty()) {
-                    cy - dp(3f) - (fm.ascent + fm.descent) * 0.5f
-                } else {
-                    cy - (fm.ascent + fm.descent) * 0.5f
-                }
-                canvas.drawText(mainText, cx, mainY, centerPaint)
-
-                if (showFlickGuide && subText.isNotEmpty()) {
-                    subPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                    subPaint.textSize = sp(10f)
-                    subPaint.color = ColorUtils.setAlphaComponent(palette.subText, 175)
-                    val sfm = subPaint.fontMetrics
-                    canvas.drawText(subText, cx, rect.bottom - dp(5f) - sfm.descent, subPaint)
-                }
-            } else {
-                val hasDirectionalHints = showFlickGuide && !spec.isSpecial && listOfNotNull(
-                    spec.left, spec.up, spec.right, spec.down,
-                ).any { it.label.isNotEmpty() }
-
-                centerPaint.textSize = when {
-                    cmd == FlickCommand.SYMBOL_LAYER -> sp(15.5f)
-                    mainText.length >= 3 -> sp(14f)
-                    mainText.length == 2 -> sp(15.5f)
-                    hasDirectionalHints -> sp(18.5f)
-                    else -> sp(21f)
-                }
-                centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER && !spec.isSpecial) {
-                    palette.accent
-                } else {
-                    ink
-                }
-                if (mainText == "、" || mainText == "。") {
-                    KeyboardKeyIcons.drawJapanesePunctuationFrame(
-                        canvas = canvas,
-                        cx = cx,
-                        cy = cy,
-                        boxHalf = centerPaint.textSize * 0.43f,
-                        ink = ColorUtils.setAlphaComponent(centerPaint.color, 175),
-                        strokeWidth = dp(1.1f),
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                }
-                val fm = centerPaint.fontMetrics
-                canvas.drawText(mainText, cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
-
-                if (hasDirectionalHints) {
-                    drawDirectionalHints(canvas)
-                }
-            }
-        }
-
-        private fun drawDirectionalHints(canvas: Canvas) {
-            val hintSize = (min(rect.width(), rect.height()) * 0.19f).coerceIn(sp(9f), sp(11.5f))
-            subPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-            subPaint.textSize = hintSize
-            val sfm = subPaint.fontMetrics
-            val verticalCenterOffset = -(sfm.ascent + sfm.descent) * 0.5f
-            val dimInk = ColorUtils.setAlphaComponent(palette.subText, 185)
-
-            fun drawHint(slot: FlickSlot?, dir: GodanDirection, x: Float, baselineY: Float) {
-                if (slot == null || slot.label.isEmpty()) return
-                val selected = isKeyPressed && activeDirection == dir
-                subPaint.color = if (selected) palette.accent else dimInk
-                subPaint.typeface = if (selected) {
-                    Typeface.create(customTypeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                } else {
-                    customTypeface ?: Typeface.SANS_SERIF
-                }
-                if (slot.label == "、" || slot.label == "。") {
-                    val pillCy = baselineY - verticalCenterOffset
-                    KeyboardKeyIcons.drawJapanesePunctuationFrame(
-                        canvas = canvas,
-                        cx = x,
-                        cy = pillCy,
-                        boxHalf = hintSize * 0.43f,
-                        ink = if (selected) palette.accent else dimInk,
-                        strokeWidth = dp(0.85f),
-                        paint = iconPaint,
-                        path = iconPath,
-                    )
-                }
-                canvas.drawText(slot.label, x, baselineY, subPaint)
-            }
-
-            val cx = rect.centerX()
-            val hintOffsetX = min(rect.width() * 0.25f, dp(19f))
-            val midY = rect.centerY() + verticalCenterOffset
-            val upY = rect.top + dp(1.5f) - sfm.ascent
-            val downY = rect.bottom - dp(1.5f) - sfm.descent
-
-            drawHint(spec.left, GodanDirection.LEFT, cx - hintOffsetX, midY)
-            drawHint(spec.right, GodanDirection.RIGHT, cx + hintOffsetX, midY)
-            drawHint(spec.up, GodanDirection.UP, cx, upY)
-            drawHint(spec.down, GodanDirection.DOWN, cx, downY)
-        }
-    }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
-    private fun sp(value: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 }

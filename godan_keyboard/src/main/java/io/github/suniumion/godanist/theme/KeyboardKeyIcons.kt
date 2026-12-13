@@ -398,4 +398,40 @@ object KeyboardKeyIcons {
         path.lineTo(cutX, b)
         canvas.drawPath(path, paint)
     }
+
+    /**
+     * Draws the bilingual `"あa"` mode-switch key label, highlighting the active script.
+     */
+    fun drawModeSwitchLabel(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        isJapaneseActive: Boolean,
+        largeSizePx: Float,
+        smallSizePx: Float,
+        ink: Int,
+        paint: Paint,
+    ) {
+        val jpSize = if (isJapaneseActive) largeSizePx else smallSizePx
+        val enSize = if (isJapaneseActive) smallSizePx else largeSizePx
+        paint.textSize = jpSize
+        val wJp = paint.measureText("あ")
+        paint.textSize = enSize
+        val wEn = paint.measureText("a")
+        val startX = cx - (wJp + wEn) * 0.5f
+        val dimInk = (ink and 0x00FFFFFF) or (110 shl 24)
+        paint.textAlign = Paint.Align.LEFT
+
+        paint.textSize = jpSize
+        val fmJp = paint.fontMetrics
+        paint.color = if (isJapaneseActive) ink else dimInk
+        canvas.drawText("あ", startX, cy - (fmJp.ascent + fmJp.descent) * 0.5f, paint)
+
+        paint.textSize = enSize
+        val fmEn = paint.fontMetrics
+        paint.color = if (isJapaneseActive) dimInk else ink
+        canvas.drawText("a", startX + wJp, cy - (fmEn.ascent + fmEn.descent) * 0.5f, paint)
+
+        paint.textAlign = Paint.Align.CENTER
+    }
 }
