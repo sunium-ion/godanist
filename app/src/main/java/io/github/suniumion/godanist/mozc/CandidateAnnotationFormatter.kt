@@ -20,7 +20,6 @@ object CandidateAnnotationFormatter {
         "ニ" to "[カナ]",
         "二" to "[漢数字]",
         "ー" to "長音",
-        "一" to "[漢字]",
     )
 
     // 紛らわしいため Mozc の説明を要約して残す記号
