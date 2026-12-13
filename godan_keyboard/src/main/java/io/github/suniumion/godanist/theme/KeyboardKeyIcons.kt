@@ -359,4 +359,43 @@ object KeyboardKeyIcons {
 
     fun spaceBarRadius(keyRect: RectF, density: Float): Float =
         minOf(9.5f * density, keyRect.width() * 0.22f, keyRect.height() * 0.22f)
+
+    /**
+     * Draws a square frame with a cut-out bottom-left corner around Japanese punctuation (`、` / `。`).
+     */
+    fun drawJapanesePunctuationFrame(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        boxHalf: Float,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        val l = cx - boxHalf
+        val t = cy - boxHalf
+        val r = cx + boxHalf
+        val b = cy + boxHalf
+        val cr = (boxHalf * 0.18f).coerceAtLeast(1f)
+        val cutX = cx - boxHalf * 0.05f
+        val cutY = cy + boxHalf * 0.05f
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+
+        path.reset()
+        path.moveTo(l, cutY)
+        path.lineTo(l, t + cr)
+        path.quadTo(l, t, l + cr, t)
+        path.lineTo(r - cr, t)
+        path.quadTo(r, t, r, t + cr)
+        path.lineTo(r, b - cr)
+        path.quadTo(r, b, r - cr, b)
+        path.lineTo(cutX, b)
+        canvas.drawPath(path, paint)
+    }
 }

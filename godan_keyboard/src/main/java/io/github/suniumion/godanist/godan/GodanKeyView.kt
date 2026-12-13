@@ -345,17 +345,15 @@ internal class GodanKeyView(
                 hintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
             }
             if (slot.label == "、" || slot.label == "。") {
-                val boxHalf = labelSize * 0.41f
-                hintBoxPaint.color = if (selected) accentColor else dimInk
-                hintBoxPaint.strokeWidth = dp(0.85f)
-                canvas.drawRoundRect(
-                    x - boxHalf,
-                    pillCy - boxHalf,
-                    x + boxHalf,
-                    pillCy + boxHalf,
-                    dp(1.0f),
-                    dp(1.0f),
-                    hintBoxPaint,
+                KeyboardKeyIcons.drawJapanesePunctuationFrame(
+                    canvas = canvas,
+                    cx = x,
+                    cy = pillCy,
+                    boxHalf = labelSize * 0.43f,
+                    ink = if (selected) accentColor else dimInk,
+                    strokeWidth = dp(0.85f),
+                    paint = hintBoxPaint,
+                    path = iconPath,
                 )
             }
             canvas.drawText(slot.label, x, baselineY, hintPaint)

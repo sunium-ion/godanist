@@ -1098,8 +1098,21 @@ class QwertyKeyboardView @JvmOverloads constructor(
             textPaint.textSize = when {
                 spec.isSpace -> sp(13f)
                 cmd == QwertyCommand.SYMBOL_LAYER -> sp(16f)
+                displayText == "、" || displayText == "。" -> sp(20f)
                 displayText.length >= 2 -> sp(14.5f)
                 else -> sp(25f)
+            }
+            if (displayText == "、" || displayText == "。") {
+                KeyboardKeyIcons.drawJapanesePunctuationFrame(
+                    canvas = canvas,
+                    cx = cx,
+                    cy = cy,
+                    boxHalf = textPaint.textSize * 0.43f,
+                    ink = ColorUtils.setAlphaComponent(ink, 175),
+                    strokeWidth = dp(1.1f),
+                    paint = iconPaint,
+                    path = iconPath,
+                )
             }
             val fm = textPaint.fontMetrics
             val baseline = rect.centerY() - (fm.ascent + fm.descent) * 0.5f

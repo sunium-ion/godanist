@@ -1035,6 +1035,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                 } else {
                     ink
                 }
+                if (mainText == "、" || mainText == "。") {
+                    KeyboardKeyIcons.drawJapanesePunctuationFrame(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy,
+                        boxHalf = centerPaint.textSize * 0.43f,
+                        ink = ColorUtils.setAlphaComponent(centerPaint.color, 175),
+                        strokeWidth = dp(1.1f),
+                        paint = iconPaint,
+                        path = iconPath,
+                    )
+                }
                 val fm = centerPaint.fontMetrics
                 canvas.drawText(mainText, cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
 
@@ -1060,6 +1072,19 @@ class FlickKeyboardView @JvmOverloads constructor(
                     Typeface.create(customTypeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
                 } else {
                     customTypeface ?: Typeface.SANS_SERIF
+                }
+                if (slot.label == "、" || slot.label == "。") {
+                    val pillCy = baselineY - verticalCenterOffset
+                    KeyboardKeyIcons.drawJapanesePunctuationFrame(
+                        canvas = canvas,
+                        cx = x,
+                        cy = pillCy,
+                        boxHalf = hintSize * 0.43f,
+                        ink = if (selected) palette.accent else dimInk,
+                        strokeWidth = dp(0.85f),
+                        paint = iconPaint,
+                        path = iconPath,
+                    )
                 }
                 canvas.drawText(slot.label, x, baselineY, subPaint)
             }
