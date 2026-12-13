@@ -23,11 +23,11 @@
     <string name="settings_preview_tab_en">英語</string>
     <string name="settings_jp_godan">GODAN</string>
     <string name="settings_jp_flick">12キーフリック</string>
-    <string name="settings_jp_romaji">日本語ローマ字（QWERTY）</string>
-    <string name="settings_en_qwerty">英語（QWERTY）</string>
-    <string name="settings_en_flick">英語 12キーフリック</string>
+    <string name="settings_jp_romaji">ローマ字（QWERTY）</string>
+    <string name="settings_en_qwerty">QWERTY</string>
+    <string name="settings_en_flick">12キーフリック</string>
     <string name="settings_godan_variant_title">GODAN 配列タイプ</string>
-    <string name="settings_godan_variant_plus">GODAN+（拡張・拗音ショートカット）</string>
+    <string name="settings_godan_variant_plus">GODAN+（拡張）</string>
     <string name="settings_godan_variant_original">GODAN（オリジナル）</string>
     <string name="settings_otp_service_label">Godanist 認証コード読み取り</string>
     <string name="settings_otp_autofill_title">通知から認証コード（OTP）を候補表示</string>
