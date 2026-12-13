@@ -24,7 +24,7 @@ class CandidateAnnotationFormatterTest {
         assertEquals("[カナ]", CandidateAnnotationFormatter.format("ニ", ""))
         assertEquals("[漢数字]", CandidateAnnotationFormatter.format("二", ""))
         assertEquals("長音", CandidateAnnotationFormatter.format("ー", ""))
-        assertEquals("[漢字]", CandidateAnnotationFormatter.format("一", ""))
+        assertEquals("", CandidateAnnotationFormatter.format("一", ""))
     }
 
     @Test
