@@ -157,18 +157,22 @@ class NextWordHistoryStore internal constructor(
     fun clear() {
         table.clear()
         dirty = false
-        if (file.exists()) {
-            file.delete()
-        }
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        if (tmp.exists()) {
-            tmp.delete()
+        synchronized(diskLock) {
+            if (file.exists()) {
+                file.delete()
+            }
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            if (tmp.exists()) {
+                tmp.delete()
+            }
         }
     }
 
     fun flushSync() {
         if (!dirty) return
-        writeExecutor.submit { saveSnapshotToDisk() }.get()
+        runCatching {
+            writeExecutor.submit { saveSnapshotToDisk() }.get(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
     }
 
     private fun putEntryLocked(key: String, value: String, nowMs: Long) {
@@ -191,6 +195,8 @@ class NextWordHistoryStore internal constructor(
         writeExecutor.execute { saveSnapshotToDisk() }
     }
 
+    private val diskLock = Any()
+
     private fun saveSnapshotToDisk() {
         val snapshot: List<String> = synchronized(this) {
             if (!dirty) return
@@ -208,21 +214,25 @@ class NextWordHistoryStore internal constructor(
             lines
         }
 
-        val parent = file.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
-        }
-        val tmp = File(parent, "${file.name}.tmp")
-        tmp.bufferedWriter(Charsets.UTF_8).use { writer ->
-            for (line in snapshot) {
-                writer.write(line)
-                writer.newLine()
+        synchronized(diskLock) {
+            runCatching {
+                val parent = file.parentFile
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs()
+                }
+                val tmp = File(parent, "${file.name}.tmp")
+                tmp.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    for (line in snapshot) {
+                        writer.write(line)
+                        writer.newLine()
+                    }
+                }
+                if (file.exists()) {
+                    file.delete()
+                }
+                tmp.renameTo(file)
             }
         }
-        if (file.exists()) {
-            file.delete()
-        }
-        tmp.renameTo(file)
     }
 
     @Synchronized

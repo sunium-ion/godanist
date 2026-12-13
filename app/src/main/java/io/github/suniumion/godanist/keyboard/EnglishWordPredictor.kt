@@ -54,6 +54,7 @@ class EnglishWordPredictor(
         maxResults: Int = 12,
         useHistory: Boolean = true,
     ): List<EnglishPrediction> {
+        if (maxResults <= 0) return emptyList()
         val clean = prefix.trim()
         if (clean.isEmpty()) return emptyList()
         val lowerPrefix = clean.lowercase()
@@ -142,6 +143,11 @@ class EnglishWordPredictor(
         prefs?.edit()?.remove(KEY_HISTORY)?.apply()
     }
 
+    fun reloadHistory() {
+        historyCounts.clear()
+        loadHistory()
+    }
+
     private fun loadHistory() {
         val raw = prefs?.getString(KEY_HISTORY, null).orEmpty()
         if (raw.isEmpty()) return
@@ -159,7 +165,10 @@ class EnglishWordPredictor(
 
     private fun saveHistory() {
         val editor = prefs?.edit() ?: return
-        val encoded = historyCounts.entries.joinToString("\n") { (w, c) -> "$w\t$c" }
+        val encoded = historyCounts.entries.joinToString("\n") { (w, c) ->
+            val safe = w.replace("\t", " ").replace("\n", " ").replace("\r", " ")
+            "$safe\t$c"
+        }
         editor.putString(KEY_HISTORY, encoded).apply()
     }
 

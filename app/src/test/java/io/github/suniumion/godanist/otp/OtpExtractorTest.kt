@@ -40,5 +40,7 @@ class OtpExtractorTest {
         assertNull(OtpExtractor.extract("Amazon", "お支払い金額は12800円です"))
         assertNull(OtpExtractor.extract("電話", "着信: 090-1234-5678"))
         assertNull(OtpExtractor.extract("予定", "2026年12月11日の確認です"))
+        assertNull(OtpExtractor.extract("Shopping", "Order 123456 barcode scanned"))
+        assertNull(OtpExtractor.extract("News", "Public opinion poll 2026 results"))
     }
 }

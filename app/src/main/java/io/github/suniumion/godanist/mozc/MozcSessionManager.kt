@@ -24,6 +24,7 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionComma
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 data class MozcCandidateItem(
     val id: Int,
@@ -78,6 +79,7 @@ class MozcSessionManager internal constructor(
     private var lastHighlightedSegmentIndex: Int = -1
     private var lastFocusedCandidateId: Int = -1
     private var modeInitialized: Boolean = false
+    private val sessionGeneration = AtomicLong(0L)
 
     @Volatile
     var onSnapshot: ((MozcUiSnapshot) -> Unit)? = null
@@ -99,8 +101,9 @@ class MozcSessionManager internal constructor(
     }).get()
 
     fun setInputMode(table: SpecialRomanjiTable, compositionMode: CompositionMode = CompositionMode.HIRAGANA) {
+        sessionGeneration.incrementAndGet()
         executor.execute {
-            setInputModeLocked(table, compositionMode)
+            runCatching { setInputModeLocked(table, compositionMode) }
         }
     }
 
@@ -222,43 +225,55 @@ class MozcSessionManager internal constructor(
     }
 
     fun resetContext() {
+        sessionGeneration.incrementAndGet()
         executor.execute {
-            ensureSessionLocked()
-            lastPendingTailAscii = ""
-            evalRawLocked(
-                Input.newBuilder()
-                    .setType(Input.CommandType.SEND_COMMAND)
-                    .setId(sessionId)
-                    .setCommand(
-                        SessionCommand.newBuilder()
-                            .setType(SessionCommand.CommandType.RESET_CONTEXT),
-                    ),
-            )
+            runCatching {
+                ensureSessionLocked()
+                lastPendingTailAscii = ""
+                lastSegmentCount = 0
+                lastHighlightedSegmentIndex = -1
+                lastFocusedCandidateId = -1
+                evalRawLocked(
+                    Input.newBuilder()
+                        .setType(Input.CommandType.SEND_COMMAND)
+                        .setId(sessionId)
+                        .setCommand(
+                            SessionCommand.newBuilder()
+                                .setType(SessionCommand.CommandType.RESET_CONTEXT),
+                        ),
+                )
+            }
         }
     }
 
     fun revertAndReset() {
+        sessionGeneration.incrementAndGet()
         executor.execute {
-            ensureSessionLocked()
-            lastPendingTailAscii = ""
-            evalRawLocked(
-                Input.newBuilder()
-                    .setType(Input.CommandType.SEND_COMMAND)
-                    .setId(sessionId)
-                    .setCommand(
-                        SessionCommand.newBuilder()
-                            .setType(SessionCommand.CommandType.REVERT),
-                    ),
-            )
-            evalRawLocked(
-                Input.newBuilder()
-                    .setType(Input.CommandType.SEND_COMMAND)
-                    .setId(sessionId)
-                    .setCommand(
-                        SessionCommand.newBuilder()
-                            .setType(SessionCommand.CommandType.RESET_CONTEXT),
-                    ),
-            )
+            runCatching {
+                ensureSessionLocked()
+                lastPendingTailAscii = ""
+                lastSegmentCount = 0
+                lastHighlightedSegmentIndex = -1
+                lastFocusedCandidateId = -1
+                evalRawLocked(
+                    Input.newBuilder()
+                        .setType(Input.CommandType.SEND_COMMAND)
+                        .setId(sessionId)
+                        .setCommand(
+                            SessionCommand.newBuilder()
+                                .setType(SessionCommand.CommandType.REVERT),
+                        ),
+                )
+                evalRawLocked(
+                    Input.newBuilder()
+                        .setType(Input.CommandType.SEND_COMMAND)
+                        .setId(sessionId)
+                        .setCommand(
+                            SessionCommand.newBuilder()
+                                .setType(SessionCommand.CommandType.RESET_CONTEXT),
+                        ),
+                )
+            }
         }
     }
 
@@ -304,9 +319,15 @@ class MozcSessionManager internal constructor(
     }
 
     private fun dispatch(block: () -> MozcUiSnapshot) {
+        val expectedGen = sessionGeneration.get()
         executor.execute {
-            val snapshot = block()
-            mainHandler.post { onSnapshot?.invoke(snapshot) }
+            if (sessionGeneration.get() != expectedGen) return@execute
+            val snapshot = runCatching { block() }.getOrNull() ?: return@execute
+            mainHandler.post {
+                if (sessionGeneration.get() == expectedGen) {
+                    onSnapshot?.invoke(snapshot)
+                }
+            }
         }
     }
 

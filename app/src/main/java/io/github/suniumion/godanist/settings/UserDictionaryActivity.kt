@@ -105,6 +105,12 @@ class UserDictionaryActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            if (savedInstanceState.containsKey(STATE_SELECTED_DICT_ID)) {
+                selectedDictId = savedInstanceState.getLong(STATE_SELECTED_DICT_ID)
+            }
+            searchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY, "")
+        }
 
         prefs = PreferencesRepository(this)
         store = UserDictionaryStore(
@@ -118,7 +124,7 @@ class UserDictionaryActivity : AppCompatActivity() {
         }
 
         toolbar = MaterialToolbar(this).apply {
-            title = "ユーザー辞書"
+            title = getString(R.string.user_dict_title)
             setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
             setNavigationOnClickListener { handleBackNavigation() }
         }
@@ -265,7 +271,7 @@ class UserDictionaryActivity : AppCompatActivity() {
     private fun renderCurrentMode() {
         val dict = selectedDictId?.let { id -> dictionaries.firstOrNull { it.id == id } }
         if (dict == null) {
-            toolbar.title = "ユーザー辞書"
+            toolbar.title = getString(R.string.user_dict_title)
             dictHeaderBar.visibility = View.GONE
             searchEditText.visibility = View.GONE
             secondaryActionBtn.visibility = View.GONE
@@ -296,7 +302,7 @@ class UserDictionaryActivity : AppCompatActivity() {
             secondaryActionBtn.text = "入出力 (TSV)"
             secondaryActionBtn.setOnClickListener { showImportExportMenuDialog(dict) }
 
-            primaryActionBtn.text = "単語を追加"
+            primaryActionBtn.text = getString(R.string.user_dict_add)
             primaryActionBtn.setOnClickListener { showEntryEditorDialog(dict.id, null, null) }
 
             val filtered = filteredEntries(dict)
@@ -305,7 +311,7 @@ class UserDictionaryActivity : AppCompatActivity() {
             }
             entryAdapter.submit(dict.id, filtered)
             emptyTextView.text = if (searchQuery.isEmpty()) {
-                "単語が登録されていません"
+                getString(R.string.user_dict_empty)
             } else {
                 "「$searchQuery」に一致する単語はありません"
             }
@@ -415,7 +421,7 @@ class UserDictionaryActivity : AppCompatActivity() {
             isSingleLine = true
         }
         val posLabel = TextView(this).apply {
-            text = "品詞"
+            text = getString(R.string.user_dict_pos)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(4), dp(8), 0, dp(2))
         }
@@ -445,23 +451,7 @@ class UserDictionaryActivity : AppCompatActivity() {
         val builder = MaterialAlertDialogBuilder(this)
             .setTitle(if (existing == null) R.string.user_dict_add else R.string.user_dict_edit)
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val reading = readingEt.text.toString().trim()
-                val word = wordEt.text.toString().trim()
-                if (reading.isEmpty() || word.isEmpty()) {
-                    Toast.makeText(this, "読みと単語を入力してください", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val item = UserDictionaryItem(
-                    reading = reading,
-                    word = word,
-                    pos = posOptions[posSpinner.selectedItemPosition].pos,
-                    comment = commentEt.text.toString().trim(),
-                )
-                dictionaries = store.addOrUpdateEntry(dictId, item, editIndex)
-                mozc.reloadUserDictionary()
-                renderCurrentMode()
-            }
+            .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
 
         if (existing != null && editIndex != null) {
@@ -471,7 +461,27 @@ class UserDictionaryActivity : AppCompatActivity() {
                 renderCurrentMode()
             }
         }
-        builder.show()
+        val dialog = builder.create()
+        dialog.show()
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val reading = readingEt.text.toString().trim()
+            val word = wordEt.text.toString().trim()
+            if (reading.isEmpty() || word.isEmpty()) {
+                Toast.makeText(this, "読みと単語を入力してください", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val posIdx = posSpinner.selectedItemPosition.coerceIn(0, posOptions.lastIndex)
+            val item = UserDictionaryItem(
+                reading = reading,
+                word = word,
+                pos = posOptions[posIdx].pos,
+                comment = commentEt.text.toString().trim(),
+            )
+            dictionaries = store.addOrUpdateEntry(dictId, item, editIndex)
+            mozc.reloadUserDictionary()
+            renderCurrentMode()
+            dialog.dismiss()
+        }
     }
 
     private fun showImportExportMenuDialog(dict: UserDictionaryInfo) {
@@ -485,7 +495,7 @@ class UserDictionaryActivity : AppCompatActivity() {
             .setTitle("${dict.name} - 入出力")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> importFileLauncher.launch(arrayOf("text/*", "text/plain", "text/tab-separated-values"))
+                    0 -> importFileLauncher.launch(arrayOf("text/*", "text/plain", "text/tab-separated-values", "application/octet-stream"))
                     1 -> showPasteTsvDialog(dict)
                     2 -> exportFileLauncher.launch("${dict.name}.txt")
                     3 -> {
@@ -664,5 +674,16 @@ class UserDictionaryActivity : AppCompatActivity() {
                 showEntryEditorDialog(dictId, origIndex, item)
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        selectedDictId?.let { outState.putLong(STATE_SELECTED_DICT_ID, it) }
+        outState.putString(STATE_SEARCH_QUERY, searchQuery)
+    }
+
+    companion object {
+        private const val STATE_SELECTED_DICT_ID = "selected_dict_id"
+        private const val STATE_SEARCH_QUERY = "search_query"
     }
 }

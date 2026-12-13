@@ -22,6 +22,7 @@ object OtpNotificationStore {
     @Volatile
     private var latestEntry: OtpEntry? = null
 
+    @Synchronized
     fun offer(
         code: String,
         sourcePackage: String?,
@@ -32,6 +33,7 @@ object OtpNotificationStore {
         notifyListeners()
     }
 
+    @Synchronized
     fun current(nowMs: Long = System.currentTimeMillis()): OtpEntry? {
         val entry = latestEntry ?: return null
         if (nowMs - entry.receivedAtMs > DEFAULT_TTL_MS) {
@@ -41,6 +43,7 @@ object OtpNotificationStore {
         return entry
     }
 
+    @Synchronized
     fun consume() {
         if (latestEntry != null) {
             latestEntry = null

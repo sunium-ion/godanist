@@ -182,6 +182,10 @@ class PreferencesRepository(context: Context) {
         get() = ClipboardRetention.fromPref(prefs.getString(KEY_CLIPBOARD_RETENTION, null))
         set(value) = prefs.edit().putString(KEY_CLIPBOARD_RETENTION, value.prefValue).apply()
 
+    var learningClearedAt: Long
+        get() = prefs.getLong(KEY_LEARNING_CLEARED_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LEARNING_CLEARED_AT, value).apply()
+
     companion object {
         private const val PREFS_NAME = "godanist_prefs"
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
@@ -206,5 +210,6 @@ class PreferencesRepository(context: Context) {
         const val KEY_LEARNING_ENABLED = "learning_enabled"
         const val KEY_OTP_AUTO_FILL = "otp_auto_fill_enabled"
         const val KEY_CLIPBOARD_RETENTION = "clipboard_retention"
+        const val KEY_LEARNING_CLEARED_AT = "learning_cleared_at"
     }
 }

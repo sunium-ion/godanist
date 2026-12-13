@@ -34,6 +34,8 @@ import com.google.android.material.textfield.TextInputLayout
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.ime.GodanistImeService
 import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
+import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
+import io.github.suniumion.godanist.keyboard.SymbolKeyboardView
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
@@ -257,7 +259,7 @@ class SettingsActivity : AppCompatActivity() {
             title = getString(R.string.settings_otp_permission_title),
             summary = "",
         ) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
         otpPermissionSummary = otpPermSum
 
@@ -338,7 +340,9 @@ class SettingsActivity : AppCompatActivity() {
             initialChecked = prefs.learningEnabled,
         ) { enabled ->
             prefs.learningEnabled = enabled
-            mozc.updateConfig(incognitoMode = !enabled)
+            if (!enabled) {
+                mozc.updateConfig(incognitoMode = true)
+            }
         }
 
         SettingsUi.addActionRow(
@@ -349,9 +353,15 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.settings_learning_clear_confirm)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    NextWordHistoryStore.getInstance(this).clear()
+                    val appCtx = applicationContext
+                    NextWordHistoryStore.getInstance(appCtx).clear()
+                    appCtx.getSharedPreferences(EnglishWordPredictor.PREFS_NAME, MODE_PRIVATE)
+                        .edit().clear().apply()
+                    appCtx.getSharedPreferences(SymbolKeyboardView.PREFS_NAME, MODE_PRIVATE)
+                        .edit().clear().apply()
+                    prefs.learningClearedAt = System.currentTimeMillis()
                     mozc.clearLearningHistory {
-                        Toast.makeText(this, R.string.settings_learning_cleared, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(appCtx, R.string.settings_learning_cleared, Toast.LENGTH_SHORT).show()
                     }
                 }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -393,7 +403,7 @@ class SettingsActivity : AppCompatActivity() {
             setupButton.isVisible = true
             setupButton.setText(R.string.settings_setup_enable_button)
             setupButton.setOnClickListener {
-                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
             }
         } else if (!selected) {
             setupCard.isVisible = true
@@ -439,96 +449,6 @@ class SettingsActivity : AppCompatActivity() {
         refreshClipboardRetentionSummary()
     }
 
-    private fun showUserDictionaryDialog() {
-        val entries = userDictStore.loadEntries().toMutableList()
-        val labels = if (entries.isEmpty()) {
-            arrayOf(getString(R.string.user_dict_empty))
-        } else {
-            entries.map { "${it.reading}  →  ${it.word} (${it.pos.name})" }.toTypedArray()
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.user_dict_title)
-            .setItems(labels) { _, which ->
-                if (entries.isNotEmpty() && which in entries.indices) {
-                    val item = entries[which]
-                    MaterialAlertDialogBuilder(this)
-                        .setMessage("${item.reading} → ${item.word}")
-                        .setPositiveButton(android.R.string.ok, null)
-                        .setNegativeButton(android.R.string.cut) { _, _ ->
-                            userDictStore.deleteAt(which)
-                            mozc.reloadUserDictionary()
-                            showUserDictionaryDialog()
-                        }
-                        .show()
-                }
-            }
-            .setPositiveButton(R.string.user_dict_add) { _, _ ->
-                showAddUserDictEntryDialog()
-            }
-            .setNeutralButton(R.string.user_dict_import) { _, _ ->
-                showImportExportTsvDialog()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showAddUserDictEntryDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = SettingsUi.dp(this@SettingsActivity, 16)
-            setPadding(p, p, p, p)
-        }
-        val readingEt = EditText(this).apply { hint = getString(R.string.user_dict_reading) }
-        val wordEt = EditText(this).apply { hint = getString(R.string.user_dict_word) }
-        val posOptions = listOf(PosType.NOUN, PosType.PERSONAL_NAME, PosType.PLACE_NAME, PosType.ABBREVIATION, PosType.SUGGESTION_ONLY)
-        val posSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@SettingsActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                posOptions.map { it.name },
-            )
-        }
-        box.addView(readingEt)
-        box.addView(wordEt)
-        box.addView(posSpinner)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.user_dict_add)
-            .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val r = readingEt.text.toString().trim()
-                val w = wordEt.text.toString().trim()
-                if (r.isNotEmpty() && w.isNotEmpty()) {
-                    userDictStore.addOrUpdate(UserDictionaryItem(r, w, posOptions[posSpinner.selectedItemPosition]))
-                    mozc.reloadUserDictionary()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showImportExportTsvDialog() {
-        val tsvInput = EditText(this).apply {
-            minLines = 5
-            hint = "reading\tword\tNOUN"
-            setText(userDictStore.exportTsv())
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("${getString(R.string.user_dict_import)} / ${getString(R.string.user_dict_export)}")
-            .setView(tsvInput)
-            .setPositiveButton(R.string.user_dict_import) { _, _ ->
-                userDictStore.importTsv(tsvInput.text.toString())
-                mozc.reloadUserDictionary()
-            }
-            .setNeutralButton(android.R.string.copy) { _, _ ->
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Godanist User Dictionary TSV", tsvInput.text.toString()))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
     private fun showLicensesDialog() {
         val mozcCredits = runCatching {
             assets.open("licenses/mozc_credits.html").bufferedReader().use { it.readText() }
@@ -554,6 +474,10 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle(R.string.settings_licenses_title)
             .setView(webView)
             .setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener {
+                webView.stopLoading()
+                webView.destroy()
+            }
             .show()
     }
 }

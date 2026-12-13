@@ -49,7 +49,9 @@ class UserDictionaryStore(
         if (!masterDbFile.exists() || masterDbFile.length() == 0L) {
             return emptyList()
         }
-        val storage = masterDbFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        val storage = runCatching {
+            masterDbFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        }.getOrNull() ?: return emptyList()
         val enabledById = loadEnabledMap()
         return storage.dictionariesList.map { dict ->
             UserDictionaryInfo(
@@ -312,7 +314,9 @@ class UserDictionaryStore(
             saveDictionaries(listOf(defaultDict))
             return
         }
-        val legacy = storageFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        val legacy = runCatching {
+            storageFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        }.getOrNull() ?: UserDictionaryStorage.getDefaultInstance()
         val migrated = if (legacy.dictionariesList.isEmpty()) {
             listOf(UserDictionaryInfo(1L, DEFAULT_DICT_NAME, true, emptyList()))
         } else {

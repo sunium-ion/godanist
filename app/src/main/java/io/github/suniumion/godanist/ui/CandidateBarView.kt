@@ -128,8 +128,12 @@ class CandidateBarView @JvmOverloads constructor(
                 val newW = right - left
                 val oldW = oldRight - oldLeft
                 if (newW > 0 && newW != oldW && activeLayoutMode != LayoutMode.SINGLE_ROW) {
-                    rebuildRows(newW)
-                    rowGroupedAdapter.notifyDataSetChanged()
+                    post {
+                        if (activeLayoutMode != LayoutMode.SINGLE_ROW && width > 0) {
+                            rebuildRows(width)
+                            rowGroupedAdapter.notifyDataSetChanged()
+                        }
+                    }
                 }
             }
         }

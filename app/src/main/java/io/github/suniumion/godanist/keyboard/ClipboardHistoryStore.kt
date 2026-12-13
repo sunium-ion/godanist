@@ -27,8 +27,12 @@ class ClipboardHistoryStore(
     }
 
     var onChanged: () -> Unit = {}
+    @Volatile
     var retentionDurationMs: Long? = null
+    @Volatile
     var minTimestampMs: Long? = null
+    @Volatile
+    var recordingEnabled: Boolean = true
 
     fun attachSystemClipboard(context: Context) {
         appContext = context.applicationContext
@@ -53,6 +57,7 @@ class ClipboardHistoryStore(
     }
 
     fun syncFromSystemClipboard(): Boolean {
+        if (!recordingEnabled) return false
         val cm = clipboardManager ?: return false
         val ctx = appContext ?: return false
         val clip = try {
@@ -68,8 +73,11 @@ class ClipboardHistoryStore(
         }
 
         if (clip.itemCount <= 0) return false
-        val text = clip.getItemAt(0)?.coerceToText(ctx)?.toString() ?: return false
-        if (text.isBlank()) return false
+        val rawText = runCatching {
+            clip.getItemAt(0)?.coerceToText(ctx)?.toString()
+        }.getOrNull() ?: return false
+        if (rawText.isBlank()) return false
+        val text = if (rawText.length > MAX_ENTRY_CHARS) rawText.take(MAX_ENTRY_CHARS) else rawText
 
         val currentTop = getEntries().firstOrNull { !it.pinned }
         if (currentTop?.text == text) return false
@@ -230,5 +238,6 @@ class ClipboardHistoryStore(
         const val PREFS_NAME = "godanist_clipboard_history"
         private const val KEY_ENTRIES = "clipboard_entries_v1"
         const val DEFAULT_MAX_SIZE = 30
+        private const val MAX_ENTRY_CHARS = 8192
     }
 }

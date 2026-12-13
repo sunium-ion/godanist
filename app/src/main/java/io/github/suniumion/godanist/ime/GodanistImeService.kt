@@ -131,6 +131,7 @@ class GodanistImeService : InputMethodService(),
     private var lastHapticMs: Long = 0L
     private var lastActionWasEnglish12KeyChar: Boolean = false
     private var isTemporaryIncognito: Boolean = false
+    private var activeDeleteDialog: AlertDialog? = null
     private val otpStoreListener: () -> Unit = {
         if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
             if (isEnglishTextLayer()) {
@@ -216,6 +217,7 @@ class GodanistImeService : InputMethodService(),
             }
             onOpenClipboard = {
                 performKeyFeedback()
+                finishAndResetComposition()
                 clipboardStore.syncFromSystemClipboard()
                 if (activeLayer != ActiveLayer.CLIPBOARD) {
                     layerBeforeClipboard = if (activeLayer == ActiveLayer.SYMBOLS) layerBeforeSymbols else activeLayer
@@ -229,11 +231,15 @@ class GodanistImeService : InputMethodService(),
                 performKeyFeedback()
                 isTemporaryIncognito = !isTemporaryIncognito
                 candidateBar.setIncognitoActive(isTemporaryIncognito)
-                mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isIncognitoEditor(currentInputEditorInfo))
+                syncIncognitoState()
                 if (isTemporaryIncognito) {
                     resetCommitHistoryChain()
                     if (!editorSync.hasPreeditInEditor) {
-                        candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+                        if (isEnglishTextLayer()) {
+                            updateEnglishPredictions()
+                        } else {
+                            candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+                        }
                     }
                 } else if (isEnglishTextLayer() && !editorSync.hasPreeditInEditor) {
                     updateEnglishPredictions()
@@ -422,6 +428,7 @@ class GodanistImeService : InputMethodService(),
         oneHandedResizeLabel = TextView(this).apply {
             text = "${prefs.oneHandedScale}%"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            maxLines = 1
             gravity = Gravity.CENTER
         }
         oneHandedResizeBtn = LinearLayout(this).apply {
@@ -486,8 +493,7 @@ class GodanistImeService : InputMethodService(),
         editorSync.onStartInput(info)
         resetCommitHistoryChain()
 
-        val isPasswordOrIncognito = isIncognitoEditor(info)
-        mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isPasswordOrIncognito)
+        syncIncognitoState(info)
         mozc.resetContext()
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
@@ -529,8 +535,16 @@ class GodanistImeService : InputMethodService(),
         syncLayerWithLanguageMode()
     }
 
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        dismissDeleteDialog()
+        cancelAllKeyboardInputs()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        dismissDeleteDialog()
+        cancelAllKeyboardInputs()
         setDeleteRepeat(false)
         resetCommitHistoryChain()
         nextWordHistory.flushSync()
@@ -682,6 +696,7 @@ class GodanistImeService : InputMethodService(),
                 currentInputConnection?.finishComposingText()
                 mozc.revertAndReset()
                 if (::godanView.isInitialized) godanView.hasComposingText = false
+                if (::flickView.isInitialized) flickView.hasComposingText = false
                 if (::qwertyView.isInitialized) qwertyView.hasComposingText = false
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
@@ -692,12 +707,12 @@ class GodanistImeService : InputMethodService(),
             }
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
                 resetCommitHistoryChain()
-                if (isJapaneseMode && !isIncognitoEditor(currentInputEditorInfo)) {
+                if (activeLayer != ActiveLayer.NUMBER && isJapaneseMode && !isIncognitoEditor(currentInputEditorInfo) && !isTemporaryIncognito) {
                     val preceding = currentPrecedingText()
                     if (preceding.isNotEmpty()) {
                         mozc.requestNextWordPrediction(preceding)
                     } else if (::candidateBar.isInitialized) {
-                        candidateBar.submitCandidates(emptyList())
+                        candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
                     }
                 } else if (isEnglishTextLayer()) {
                     updateEnglishPredictions()
@@ -708,9 +723,21 @@ class GodanistImeService : InputMethodService(),
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         applyAllPreferences()
+        if (key == PreferencesRepository.KEY_LEARNING_ENABLED) {
+            syncIncognitoState()
+        } else if (key == PreferencesRepository.KEY_LEARNING_CLEARED_AT) {
+            if (::englishPredictor.isInitialized) {
+                englishPredictor.reloadHistory()
+            }
+            if (::symbolView.isInitialized) {
+                symbolView.clearHistory()
+            }
+        }
         if ((key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && isJapaneseMode ||
                 key == PreferencesRepository.KEY_ENGLISH_KEYBOARD && !isJapaneseMode) &&
-            activeLayer != ActiveLayer.SYMBOLS
+            activeLayer != ActiveLayer.SYMBOLS &&
+            activeLayer != ActiveLayer.CLIPBOARD &&
+            activeLayer != ActiveLayer.NUMBER
         ) {
             finishAndResetComposition()
             syncLayerWithLanguageMode()
@@ -719,15 +746,22 @@ class GodanistImeService : InputMethodService(),
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        cancelAllKeyboardInputs()
         applyAllPreferences()
     }
 
     override fun onDestroy() {
+        dismissDeleteDialog()
+        cancelAllKeyboardInputs()
         setDeleteRepeat(false)
+        clipboardStore.onChanged = {}
         clipboardStore.stopObserving()
         OtpNotificationStore.removeListener(otpStoreListener)
         prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
         mozc.onSnapshot = null
+        inlineResponseGeneration++
+        pendingInlineViews = emptyList()
+        mainHandler.removeCallbacksAndMessages(null)
         nextWordHistory.flushSync()
         mozc.syncData()
         super.onDestroy()
@@ -757,9 +791,10 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            GodanCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
-            GodanCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
+            GodanCommand.CURSOR_UP -> if (!editorSync.hasPreeditInEditor) moveEditorCursorVertical(-1)
+            GodanCommand.CURSOR_DOWN -> if (!editorSync.hasPreeditInEditor) moveEditorCursorVertical(+1)
             GodanCommand.SYMBOL_LAYER -> {
+                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
@@ -816,6 +851,7 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             QwertyCommand.SYMBOL_LAYER -> {
+                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
@@ -836,8 +872,8 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            QwertyCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
-            QwertyCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
+            QwertyCommand.CURSOR_UP -> if (!(activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor)) moveEditorCursorVertical(-1)
+            QwertyCommand.CURSOR_DOWN -> if (!(activeLayer == ActiveLayer.QWERTY_ROMAJI && editorSync.hasPreeditInEditor)) moveEditorCursorVertical(+1)
             QwertyCommand.SHIFT -> Unit
         }
     }
@@ -869,9 +905,10 @@ class GodanistImeService : InputMethodService(),
                     moveEditorCursor(+1)
                 }
             }
-            FlickCommand.CURSOR_UP -> moveEditorCursorVertical(-1)
-            FlickCommand.CURSOR_DOWN -> moveEditorCursorVertical(+1)
+            FlickCommand.CURSOR_UP -> if (!(activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor)) moveEditorCursorVertical(-1)
+            FlickCommand.CURSOR_DOWN -> if (!(activeLayer == ActiveLayer.FLICK_JP && editorSync.hasPreeditInEditor)) moveEditorCursorVertical(+1)
             FlickCommand.SYMBOL_LAYER -> {
+                finishAndResetComposition()
                 layerBeforeSymbols = activeLayer
                 activeLayer = ActiveLayer.SYMBOLS
                 updateActiveLayerViews()
@@ -983,11 +1020,11 @@ class GodanistImeService : InputMethodService(),
             'か' to 'が', 'が' to 'か', 'き' to 'ぎ', 'ぎ' to 'き', 'く' to 'ぐ', 'ぐ' to 'く', 'け' to 'げ', 'げ' to 'け', 'こ' to 'ご', 'ご' to 'こ',
             'さ' to 'ざ', 'ざ' to 'さ', 'し' to 'じ', 'じ' to 'し', 'す' to 'ず', 'ず' to 'す', 'せ' to 'ぜ', 'ぜ' to 'せ', 'そ' to 'ぞ', 'ぞ' to 'そ',
             'た' to 'だ', 'だ' to 'た', 'ち' to 'ぢ', 'ぢ' to 'ち', 'つ' to 'づ', 'づ' to 'つ', 'て' to 'で', 'で' to 'て', 'と' to 'ど', 'ど' to 'と',
-            'は' to 'ば', 'ば' to 'ば', 'ぱ' to 'ば',
-            'ひ' to 'び', 'び' to 'び', 'ぴ' to 'び',
-            'ふ' to 'ぶ', 'ぶ' to 'ぶ', 'ぷ' to 'ぶ',
-            'へ' to 'べ', 'べ' to 'べ', 'ぺ' to 'べ',
-            'ほ' to 'ぼ', 'ぼ' to 'ぼ', 'ぽ' to 'ぼ',
+            'は' to 'ば', 'ば' to 'は', 'ぱ' to 'ば',
+            'ひ' to 'び', 'び' to 'ひ', 'ぴ' to 'び',
+            'ふ' to 'ぶ', 'ぶ' to 'ふ', 'ぷ' to 'ぶ',
+            'へ' to 'べ', 'べ' to 'へ', 'ぺ' to 'べ',
+            'ほ' to 'ぼ', 'ぼ' to 'ほ', 'ぽ' to 'ぼ',
         )
         val handakuten = mapOf(
             'は' to 'ぱ', 'ば' to 'ぱ', 'ぱ' to 'は',
@@ -1001,6 +1038,7 @@ class GodanistImeService : InputMethodService(),
             'つ' to 'っ', 'っ' to 'つ', 'づ' to 'っ',
             'や' to 'ゃ', 'ゃ' to 'や', 'ゆ' to 'ゅ', 'ゅ' to 'ゆ', 'よ' to 'ょ', 'ょ' to 'よ',
             'わ' to 'ゎ', 'ゎ' to 'わ',
+            'か' to 'ヵ', 'ヵ' to 'か', 'け' to 'ヶ', 'ヶ' to 'け',
         )
         return when (kind) {
             1 -> dakuten[ch]
@@ -1090,6 +1128,8 @@ class GodanistImeService : InputMethodService(),
     private fun enrichCandidatesWithNwp(snapshot: MozcUiSnapshot): List<MozcCandidateItem> {
         if (snapshot.hasPreedit ||
             !isJapaneseMode ||
+            activeLayer == ActiveLayer.NUMBER ||
+            isTemporaryIncognito ||
             isIncognitoEditor(currentInputEditorInfo) ||
             (!snapshot.isZeroQuery && !snapshot.isNwpContext)
         ) {
@@ -1196,6 +1236,10 @@ class GodanistImeService : InputMethodService(),
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
+            editorSync.recordLiteralCommit(0)
+            if (isEnglishTextLayer()) {
+                updateEnglishPredictions()
+            }
             return
         }
         ic.deleteSurroundingText(1, 0)
@@ -1412,8 +1456,9 @@ class GodanistImeService : InputMethodService(),
         val scale = prefs.oneHandedScale / 100f
         val shellLp = imeShell.layoutParams as FrameLayout.LayoutParams
         val widthPx = resources.displayMetrics.widthPixels
-        val shellWidth = (widthPx * scale).toInt()
-        val emptyWidth = (widthPx - shellWidth).coerceAtLeast(dp(36))
+        val rawShellWidth = (widthPx * scale).toInt()
+        val emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(dp(40))
+        val shellWidth = (widthPx - emptyWidth).coerceAtLeast(dp(180))
         val panelLp = oneHandedSidePanel.layoutParams as FrameLayout.LayoutParams
 
         when (oneHanded) {
@@ -1561,7 +1606,40 @@ class GodanistImeService : InputMethodService(),
         imm?.showInputMethodPicker()
     }
 
+    private fun syncIncognitoState(info: EditorInfo? = currentInputEditorInfo) {
+        val editorOrTempIncognito = isTemporaryIncognito || isIncognitoEditor(info)
+        val effectiveLearningOff = !prefs.learningEnabled || editorOrTempIncognito
+        mozc.updateConfig(incognitoMode = effectiveLearningOff)
+        if (::symbolView.isInitialized) {
+            symbolView.recordHistory = !effectiveLearningOff
+        }
+        if (::clipboardStore.isInitialized) {
+            clipboardStore.recordingEnabled = !editorOrTempIncognito
+        }
+    }
+
+    private fun cancelAllKeyboardInputs() {
+        if (::godanView.isInitialized) godanView.cancelInput()
+        if (::flickView.isInitialized) flickView.cancelInput()
+        if (::qwertyView.isInitialized) qwertyView.cancelInput()
+        if (::symbolView.isInitialized) symbolView.cancelBackspaceRepeat()
+        if (::clipboardView.isInitialized) clipboardView.cancelBackspaceRepeat()
+        if (::numberView.isInitialized) numberView.cancelBackspaceRepeat()
+    }
+
+    private fun dismissDeleteDialog() {
+        activeDeleteDialog?.let {
+            if (it.isShowing) {
+                runCatching { it.dismiss() }
+            }
+        }
+        activeDeleteDialog = null
+    }
+
     private fun confirmDeleteLearnedCandidate(item: MozcCandidateItem) {
+        if (!::rootContainer.isInitialized) return
+        val token = rootContainer.windowToken ?: return
+        dismissDeleteDialog()
         val dialog = AlertDialog.Builder(this)
             .setMessage(getString(R.string.candidate_delete_confirm, item.value))
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -1583,12 +1661,18 @@ class GodanistImeService : InputMethodService(),
             }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        dialog.setOnDismissListener {
+            if (activeDeleteDialog === dialog) {
+                activeDeleteDialog = null
+            }
+        }
         dialog.window?.let { win ->
             val attrs = win.attributes
-            attrs.token = rootContainer.windowToken
+            attrs.token = token
             attrs.type = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
             win.attributes = attrs
         }
+        activeDeleteDialog = dialog
         dialog.show()
     }
 
@@ -1607,7 +1691,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun updateEnglishPredictions() {
         if (!::candidateBar.isInitialized || !::englishPredictor.isInitialized) return
-        if (!isEnglishTextLayer() || isIncognitoEditor(currentInputEditorInfo)) {
+        if (!isEnglishTextLayer()) {
             candidateBar.submitCandidates(emptyList())
             return
         }
@@ -1622,10 +1706,11 @@ class GodanistImeService : InputMethodService(),
             candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
             return
         }
+        val useHistory = prefs.learningEnabled && !isTemporaryIncognito && !isIncognitoEditor(currentInputEditorInfo)
         val predictions = englishPredictor.predict(
             prefix = prefix,
             maxResults = 12,
-            useHistory = prefs.learningEnabled,
+            useHistory = useHistory,
         )
         val items = predictions.mapIndexed { idx, pred ->
             MozcCandidateItem(

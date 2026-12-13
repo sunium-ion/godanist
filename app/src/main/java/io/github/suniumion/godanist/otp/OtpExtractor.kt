@@ -18,9 +18,8 @@ object OtpExtractor {
         "2段階",
         "二段階",
         "ログインコード",
-        // English
+        // English multi-word / long keywords
         "verification code",
-        "verify",
         "security code",
         "passcode",
         "one-time",
@@ -29,10 +28,14 @@ object OtpExtractor {
         "sign-in code",
         "auth code",
         "authentication code",
-        "2fa",
-        "otp",
-        "pin",
-        "code",
+    )
+
+    private val WORD_BOUNDARY_KEYWORDS = listOf(
+        Regex("""\bverify\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b2fa\b""", RegexOption.IGNORE_CASE),
+        Regex("""\botp\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bpin\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bcode\b""", RegexOption.IGNORE_CASE),
     )
 
     private val PREFIXED_CODE_REGEX = Regex("""(?<![A-Za-z0-9])G-(\d{4,8})(?!\d)""")
@@ -49,7 +52,8 @@ object OtpExtractor {
         }
 
         val lower = combined.lowercase()
-        val hasContext = CONTEXT_KEYWORDS.any { lower.contains(it) }
+        val hasContext = CONTEXT_KEYWORDS.any { lower.contains(it) } ||
+            WORD_BOUNDARY_KEYWORDS.any { it.containsMatchIn(combined) }
         if (!hasContext) return null
 
         val candidates = DIGIT_RUN_REGEX.findAll(combined)

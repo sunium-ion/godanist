@@ -19,9 +19,12 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.R as AppCompatR
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -63,13 +66,22 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
     private val fontLabels = mutableMapOf<KeyboardFont, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            previewIsJapanese = savedInstanceState.getBoolean(STATE_PREVIEW_IS_JAPANESE, true)
+        }
         prefs = PreferencesRepository(this)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(SettingsUi.resolveColor(this@KeyboardAppearanceActivity, android.R.attr.colorBackground))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
 
         val toolbar = MaterialToolbar(this).apply {
@@ -169,7 +181,6 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             initialChecked = prefs.showQwertyNumberRow,
         ) { checked ->
             prefs.showQwertyNumberRow = checked
-            carouselAdapter.notifyDataSetChanged()
         }
 
         flickGuideSwitch = SettingsUi.addSwitchRow(
@@ -178,7 +189,6 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             initialChecked = prefs.showFlickGuide,
         ) { checked ->
             prefs.showFlickGuide = checked
-            carouselAdapter.notifyDataSetChanged()
         }
 
         // Theme section
@@ -200,7 +210,6 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             formatValue = { "$it%" },
         ) { scale ->
             prefs.keyboardHeightScale = scale
-            carouselAdapter.notifyDataSetChanged()
         }
 
         bordersSwitch = SettingsUi.addSwitchRow(
@@ -209,7 +218,6 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             initialChecked = prefs.showKeyBorders,
         ) { checked ->
             prefs.showKeyBorders = checked
-            carouselAdapter.notifyDataSetChanged()
         }
 
         twoRowSwitch = SettingsUi.addSwitchRow(
@@ -231,9 +239,18 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
         refreshFontSelection()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_PREVIEW_IS_JAPANESE, previewIsJapanese)
+    }
+
     override fun onDestroy() {
         prefs.prefs.unregisterOnSharedPreferenceChangeListener(this)
         super.onDestroy()
+    }
+
+    companion object {
+        private const val STATE_PREVIEW_IS_JAPANESE = "preview_is_japanese"
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
