@@ -95,4 +95,7 @@
     <string name="toolbar_one_handed">片手モード</string>
     <string name="toolbar_clipboard">クリップボード</string>
     <string name="toolbar_incognito">シークレットモード</string>
+    <string name="one_handed_exit">通常モードに戻す</string>
+    <string name="one_handed_switch_side">反対側に移動</string>
+    <string name="one_handed_resize">倍率を変更</string>
 </resources>

@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Size
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -27,7 +29,10 @@ import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
@@ -106,6 +111,12 @@ class GodanistImeService : InputMethodService(),
     private lateinit var symbolView: SymbolKeyboardView
     private lateinit var clipboardView: ClipboardKeyboardView
     private lateinit var numberView: NumberKeyboardView
+    private lateinit var oneHandedSidePanel: LinearLayout
+    private lateinit var oneHandedExitBtn: ImageButton
+    private lateinit var oneHandedSwitchSideBtn: ImageButton
+    private lateinit var oneHandedResizeBtn: LinearLayout
+    private lateinit var oneHandedResizeIcon: ImageView
+    private lateinit var oneHandedResizeLabel: TextView
 
     private var activeLayer: ActiveLayer = ActiveLayer.GODAN
     private var layerBeforeSymbols: ActiveLayer = ActiveLayer.GODAN
@@ -369,6 +380,81 @@ class GodanistImeService : InputMethodService(),
         rootContainer.addView(
             imeShell,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        val borderlessRippleBg = TypedValue().also {
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+        }.resourceId
+
+        oneHandedExitBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_one_handed_exit_24)
+            setBackgroundResource(borderlessRippleBg)
+            contentDescription = getString(R.string.one_handed_exit)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener {
+                prefs.oneHandedMode = OneHandedMode.OFF
+                performKeyFeedback()
+            }
+        }
+
+        oneHandedSwitchSideBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_arrow_forward_24)
+            setBackgroundResource(borderlessRippleBg)
+            contentDescription = getString(R.string.one_handed_switch_side)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener {
+                prefs.oneHandedMode = if (prefs.oneHandedMode == OneHandedMode.LEFT) {
+                    OneHandedMode.RIGHT
+                } else {
+                    OneHandedMode.LEFT
+                }
+                performKeyFeedback()
+            }
+        }
+
+        oneHandedResizeIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_one_handed_resize_24)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        oneHandedResizeLabel = TextView(this).apply {
+            text = "${prefs.oneHandedScale}%"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            gravity = Gravity.CENTER
+        }
+        oneHandedResizeBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(borderlessRippleBg)
+            contentDescription = getString(R.string.one_handed_resize)
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            addView(oneHandedResizeIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
+            addView(
+                oneHandedResizeLabel,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(2)
+                },
+            )
+            setOnClickListener {
+                prefs.cycleOneHandedScale()
+                performKeyFeedback()
+            }
+        }
+
+        oneHandedSidePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isVisible = false
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            addView(oneHandedExitBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(oneHandedSwitchSideBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(oneHandedResizeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        rootContainer.addView(
+            oneHandedSidePanel,
+            FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
         )
 
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
@@ -1320,23 +1406,45 @@ class GodanistImeService : InputMethodService(),
         numberView.showKeyBorders = prefs.showKeyBorders
 
         val oneHanded = prefs.oneHandedMode
+        val scale = prefs.oneHandedScale / 100f
         val shellLp = imeShell.layoutParams as FrameLayout.LayoutParams
         val widthPx = resources.displayMetrics.widthPixels
+        val shellWidth = (widthPx * scale).toInt()
+        val emptyWidth = (widthPx - shellWidth).coerceAtLeast(dp(36))
+        val panelLp = oneHandedSidePanel.layoutParams as FrameLayout.LayoutParams
+
         when (oneHanded) {
             OneHandedMode.OFF -> {
                 shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 shellLp.gravity = Gravity.BOTTOM
+                oneHandedSidePanel.isVisible = false
             }
             OneHandedMode.LEFT -> {
-                shellLp.width = (widthPx * 0.84f).toInt()
+                shellLp.width = shellWidth
                 shellLp.gravity = Gravity.BOTTOM or Gravity.START
+                oneHandedSidePanel.isVisible = true
+                panelLp.width = emptyWidth
+                panelLp.gravity = Gravity.BOTTOM or Gravity.END
+                oneHandedSwitchSideBtn.setImageResource(R.drawable.ic_arrow_forward_24)
             }
             OneHandedMode.RIGHT -> {
-                shellLp.width = (widthPx * 0.84f).toInt()
+                shellLp.width = shellWidth
                 shellLp.gravity = Gravity.BOTTOM or Gravity.END
+                oneHandedSidePanel.isVisible = true
+                panelLp.width = emptyWidth
+                panelLp.gravity = Gravity.BOTTOM or Gravity.START
+                oneHandedSwitchSideBtn.setImageResource(R.drawable.ic_arrow_back_24)
             }
         }
+        val iconTint = ColorStateList.valueOf(palette.toolbarIcon)
+        oneHandedExitBtn.imageTintList = iconTint
+        oneHandedSwitchSideBtn.imageTintList = iconTint
+        oneHandedResizeIcon.imageTintList = iconTint
+        oneHandedResizeLabel.setTextColor(palette.toolbarIcon)
+        oneHandedResizeLabel.text = "${prefs.oneHandedScale}%"
+
         imeShell.layoutParams = shellLp
+        oneHandedSidePanel.layoutParams = panelLp
         updateHeightsForExpansion(candidateBar.isExpanded)
     }
 
@@ -1362,12 +1470,26 @@ class GodanistImeService : InputMethodService(),
         }
         candidateBar.layoutParams = barLp
         keyboardContainer.layoutParams = kbdLp
+        if (::oneHandedSidePanel.isInitialized && oneHandedSidePanel.isVisible) {
+            val totalHeight = (if (candidateBar.isVisible) barLp.height else 0) +
+                (if (keyboardContainer.isVisible) kbdLp.height else 0)
+            val panelLp = oneHandedSidePanel.layoutParams as FrameLayout.LayoutParams
+            if (panelLp.height != totalHeight) {
+                panelLp.height = totalHeight
+                oneHandedSidePanel.layoutParams = panelLp
+            }
+        }
     }
 
     private fun keyboardHeightPx(): Int {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val baseDp = if (isLandscape) 176 else 250
-        return dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
+        val basePx = dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
+        return if (prefs.oneHandedMode != OneHandedMode.OFF) {
+            (basePx * (prefs.oneHandedScale / 100f)).toInt()
+        } else {
+            basePx
+        }
     }
 
     private fun resolveCurrentPalette(): GboardDefaultPalette.Palette {
