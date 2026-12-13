@@ -18,7 +18,7 @@ GODAN 配列を中心とした、Android 向けの完全オフライン日本語
 - **共通補助レイヤー**: テンキー、記号・絵文字（履歴対応）、クリップボード履歴
 
 ### 高精度な日本語変換と辞書機能
-- **Mozc + SudachiDict** によるネイティブ日本語変換・次単語予測
+- **Mozc（Google 日本語入力のオープンソース版エンジン）＋ SudachiDict** によるネイティブ日本語変換・次単語予測
 - 複数ユーザー辞書対応（単語の登録・編集、TSV インポート / エクスポート）
 - 英単語予測と学習履歴管理
 
@@ -69,6 +69,8 @@ bash tools/mozc/build_mozc_android.sh
 # Release APK (R8 / ProGuard 有効)
 ./gradlew assembleRelease
 ```
+
+> Release APK に署名する場合は、環境変数または `local.properties` に `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD` を設定してください（未設定時は未署名 APK を生成します）。
 
 ---
 

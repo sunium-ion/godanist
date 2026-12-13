@@ -19,3 +19,7 @@ Godanist incorporates the following third-party open-source components:
 ## 4. AndroidX & Material Components for Android
 - **License**: Apache License, Version 2.0
 - **Source**: https://developer.android.com/jetpack/androidx
+
+## 5. Inter Font (`rsms/inter`)
+- **License**: SIL Open Font License, Version 1.1
+- **Source**: https://github.com/rsms/inter
