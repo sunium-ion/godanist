@@ -140,9 +140,9 @@ object GodanDefaultLayout {
             role = GodanKeyRole.FUNCTION,
             center = cmd(GodanCommand.CURSOR_LEFT, "◀"),
             left = cmd(GodanCommand.CURSOR_LEFT, "", "◀"),
-            up = cmd(GodanCommand.CURSOR_UP, "", "↑"),
+            up = cmd(GodanCommand.CURSOR_UP, "", "▲"),
             right = cmd(GodanCommand.CURSOR_RIGHT, "", "▶"),
-            down = cmd(GodanCommand.CURSOR_DOWN, "", "↓"),
+            down = cmd(GodanCommand.CURSOR_DOWN, "", "▼"),
         ),
         GodanKeySpec(
             id = "r1_c1_i",
@@ -184,9 +184,9 @@ object GodanDefaultLayout {
             role = GodanKeyRole.FUNCTION,
             center = cmd(GodanCommand.CURSOR_RIGHT, "▶"),
             left = cmd(GodanCommand.CURSOR_LEFT, "", "◀"),
-            up = cmd(GodanCommand.CURSOR_UP, "", "↑"),
+            up = cmd(GodanCommand.CURSOR_UP, "", "▲"),
             right = cmd(GodanCommand.CURSOR_RIGHT, "", "▶"),
-            down = cmd(GodanCommand.CURSOR_DOWN, "", "↓"),
+            down = cmd(GodanCommand.CURSOR_DOWN, "", "▼"),
         ),
 
         // Row 2
@@ -330,83 +330,80 @@ object GodanDefaultLayout {
         "r0_c1_a" to {
             it.copy(
                 center = code("a", "A", "あ"),
-                left = code("$", "っ", "あっ"),
-                up = code("<", "ん", "あん"),
-                right = code("#", "ゃ", "ゃ"),
+                left = code("$", "", "あっ"),
+                up = code("<", "", "あん"),
+                right = code("#", "", "ゃ"),
                 down = literal("１", "1", "１"),
             )
         },
         "r0_c2_k" to {
             it.copy(
-                center = code("k", "K", "ｋ"),
-                left = code("ky", "ky", "ｋｙ"),
-                up = code("q", "q", "ｑ"),
-                right = code("g", "g", "ｇ"),
+                center = code("k", "K", "Ｋ"),
+                left = null,
+                up = code("q", "Q", "Ｑ"),
+                right = code("g", "G", "Ｇ"),
                 down = literal("２", "2", "２"),
             )
         },
         "r0_c3_h" to {
             it.copy(
-                center = code("h", "H", "ｈ"),
-                left = code("f", "f", "ｆ"),
-                up = code("p", "p", "ｐ"),
-                right = code("b", "b", "ｂ"),
+                center = code("h", "H", "Ｈ"),
+                left = code("p", "P", "Ｐ"),
+                up = code("f", "F", "Ｆ"),
+                right = code("b", "B", "Ｂ"),
                 down = literal("３", "3", "３"),
             )
         },
         "r1_c1_i" to {
             it.copy(
                 center = code("i", "I", "い"),
-                left = code("%", "っ", "いっ"),
-                up = code(">", "ん", "いん"),
-                right = code("xi", "ぃ", "ぃ"),
+                left = code("%", "", "いっ"),
+                up = code(">", "", "いん"),
+                right = code("+", "", "ぃ"),
                 down = literal("４", "4", "４"),
             )
         },
         "r1_c2_s" to {
             it.copy(
-                center = code("s", "S", "ｓ"),
-                left = code("sh", "sh", "ｓｈ"),
-                up = code("j", "j", "ｊ"),
-                right = code("z", "z", "ｚ"),
+                center = code("s", "S", "Ｓ"),
+                left = null,
+                up = code("j", "J", "Ｊ"),
+                right = code("z", "Z", "Ｚ"),
                 down = literal("５", "5", "５"),
             )
         },
         "r1_c3_m" to {
             it.copy(
-                center = code("m", "M", "ｍ"),
+                center = code("m", "M", "Ｍ"),
                 left = literal("「"),
-                up = code("l", "l", "ｌ"),
+                up = code("l", "L", "Ｌ"),
                 right = literal("」"),
                 down = literal("６", "6", "６"),
             )
         },
-        "r2_c0_sym" to {
-            it.copy(center = cmd(GodanCommand.SYMBOL_LAYER, "!?"))
-        },
         "r2_c1_u" to {
             it.copy(
                 center = code("u", "U", "う"),
-                left = code("&", "っ", "うっ"),
-                up = code("{", "ん", "うん"),
-                right = code("^", "ゅ", "ゅ"),
+                left = code("&", "", "うっ"),
+                up = code("{", "", "うん"),
+                right = code("^", "", "ゅ"),
                 down = literal("７", "7", "７"),
             )
         },
         "r2_c2_t" to {
             it.copy(
-                center = code("t", "T", "ｔ"),
-                left = code("ch", "ch", "ｃｈ"),
-                up = code("c", "c", "ｃ"),
-                right = code("d", "d", "ｄ"),
+                center = code("t", "T", "Ｔ"),
+                left = null,
+                up = code("c", "C", "Ｃ"),
+                right = code("d", "D", "Ｄ"),
                 down = literal("８", "8", "８"),
             )
         },
         "r2_c3_y" to {
             it.copy(
-                center = code("y", "Y", "ｙ"),
+                center = code("y", "Y", "Ｙ"),
                 left = literal("（"),
-                up = code("x", "x", "ｘ"),
+                up = code("x", "X", "Ｘ"),
                 right = literal("）"),
                 down = literal("９", "9", "９"),
             )
@@ -414,16 +411,16 @@ object GodanDefaultLayout {
         "r3_c1_e" to {
             it.copy(
                 center = code("e", "E", "え"),
-                left = code("=", "っ", "えっ"),
-                up = code("}", "ん", "えん"),
-                right = code("xe", "ぇ", "ぇ"),
-                down = code("Z", "ょう", "ょう"),
+                left = code("=", "", "えっ"),
+                up = code("}", "", "えん"),
+                right = code("_", "", "ぇ"),
+                down = null,
             )
         },
         "r3_c2_n" to {
             it.copy(
-                center = code("n", "N", "ｎ"),
-                left = code("ny", "ny", "ｎｙ"),
+                center = code("n", "N", "Ｎ"),
+                left = null,
                 up = code("\\", "ん", "ん"),
                 right = literal("ー"),
                 down = literal("０", "0", "０"),
@@ -431,7 +428,7 @@ object GodanDefaultLayout {
         },
         "r3_c3_r" to {
             it.copy(
-                center = code("r", "R", "ｒ"),
+                center = code("r", "R", "Ｒ"),
                 left = literal("。"),
                 up = literal("？"),
                 right = literal("！"),
@@ -441,28 +438,28 @@ object GodanDefaultLayout {
         "r4_c1_o" to {
             it.copy(
                 center = code("o", "O", "お"),
-                left = code("@", "っ", "おっ"),
-                up = code("~", "ん", "おん"),
-                right = code("|", "ょ", "ょ"),
+                left = code("@", "", "おっ"),
+                up = code("~", "", "おん"),
+                right = code("|", "", "ょ"),
                 down = null,
             )
         },
         "r4_c2_globe_mod" to {
             it.copy(
                 center = GodanSlot(GodanSlotAction.DynamicGlobeOrModifier, "🌐/゛゜", "゛゜"),
-                left = code("'", "゜", "゜"),
-                up = code("`", "小", "小"),
-                right = code("\"", "゛", "゛"),
+                left = code("\"", "゛", "゛"),
+                up = code("'", "゜", "゜"),
+                right = code("`", "小", "小"),
                 down = null,
                 isDynamicGlobeMod = true,
             )
         },
         "r4_c3_w" to {
             it.copy(
-                center = code("w", "W", "ｗ"),
+                center = code("w", "W", "Ｗ"),
                 left = literal("／"),
-                up = literal("・"),
-                right = code("v", "v", "ｖ"),
+                up = code("v", "V", "Ｖ"),
+                right = literal("・"),
                 down = null,
             )
         },

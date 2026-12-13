@@ -120,6 +120,20 @@ class NumberKeyboardView @JvmOverloads constructor(
         applyTheme()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         cancelBackspaceRepeat()
         super.onDetachedFromWindow()
@@ -130,19 +144,19 @@ class NumberKeyboardView @JvmOverloads constructor(
             listOf(KeyCell.Symbol("-"), KeyCell.Digit("1"), KeyCell.Digit("2"), KeyCell.Digit("3"), KeyCell.Cmd(NumberCommand.BACKSPACE)),
             listOf(KeyCell.Symbol("+"), KeyCell.Digit("4"), KeyCell.Digit("5"), KeyCell.Digit("6"), KeyCell.Cmd(NumberCommand.SPACE, "␣")),
             listOf(KeyCell.Symbol(","), KeyCell.Digit("7"), KeyCell.Digit("8"), KeyCell.Digit("9"), KeyCell.Symbol("/")),
-            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あA"), KeyCell.Symbol("."), KeyCell.Digit("0"), KeyCell.Symbol(":"), KeyCell.Cmd(NumberCommand.ENTER)),
+            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あa"), KeyCell.Symbol("."), KeyCell.Digit("0"), KeyCell.Symbol(":"), KeyCell.Cmd(NumberCommand.ENTER)),
         )
         NumberPadMode.PHONE -> listOf(
             listOf(KeyCell.Symbol("("), KeyCell.Digit("1"), KeyCell.Digit("2"), KeyCell.Digit("3"), KeyCell.Cmd(NumberCommand.BACKSPACE)),
             listOf(KeyCell.Symbol(")"), KeyCell.Digit("4"), KeyCell.Digit("5"), KeyCell.Digit("6"), KeyCell.Symbol("-")),
             listOf(KeyCell.Symbol("+"), KeyCell.Digit("7"), KeyCell.Digit("8"), KeyCell.Digit("9"), KeyCell.Cmd(NumberCommand.SPACE, "␣")),
-            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あA"), KeyCell.Symbol("*"), KeyCell.Digit("0"), KeyCell.Symbol("#"), KeyCell.Cmd(NumberCommand.ENTER)),
+            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あa"), KeyCell.Symbol("*"), KeyCell.Digit("0"), KeyCell.Symbol("#"), KeyCell.Cmd(NumberCommand.ENTER)),
         )
         NumberPadMode.DATETIME -> listOf(
             listOf(KeyCell.Symbol("-"), KeyCell.Digit("1"), KeyCell.Digit("2"), KeyCell.Digit("3"), KeyCell.Cmd(NumberCommand.BACKSPACE)),
             listOf(KeyCell.Symbol("/"), KeyCell.Digit("4"), KeyCell.Digit("5"), KeyCell.Digit("6"), KeyCell.Cmd(NumberCommand.SPACE, "␣")),
             listOf(KeyCell.Symbol(":"), KeyCell.Digit("7"), KeyCell.Digit("8"), KeyCell.Digit("9"), KeyCell.Symbol(".")),
-            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あA"), KeyCell.Symbol(","), KeyCell.Digit("0"), KeyCell.Symbol("+"), KeyCell.Cmd(NumberCommand.ENTER)),
+            listOf(KeyCell.Cmd(NumberCommand.SWITCH_TO_TEXT, "あa"), KeyCell.Symbol(","), KeyCell.Digit("0"), KeyCell.Symbol("+"), KeyCell.Cmd(NumberCommand.ENTER)),
         )
     }
 
@@ -244,6 +258,11 @@ class NumberKeyboardView @JvmOverloads constructor(
                     onKeyTouchFeedback()
                     onCommand(NumberCommand.SWITCH_TO_TEXT)
                 }
+                setOnLongClickListener {
+                    onStepFeedback()
+                    onLongPressLeftHanded()
+                    true
+                }
             }
         }
     }
@@ -321,7 +340,7 @@ class NumberKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun cancelBackspaceRepeat() {
+    fun cancelBackspaceRepeat() {
         isBackspacePressed = false
         removeCallbacks(repeatRunnable)
     }
@@ -371,8 +390,15 @@ class NumberKeyboardView @JvmOverloads constructor(
             val cy = h * 0.5f
             if (isEnter) {
                 KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, pillRect)
-                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
+                if (showKeyBorders) {
+                    pillPaint.color = palette.keyShadow
+                    val shadowOffset = resources.displayMetrics.density
+                    pillRect.offset(0f, shadowOffset)
+                    canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
+                    pillRect.offset(0f, -shadowOffset)
+                }
+                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
             }
             val r = if (isEnter) {
@@ -381,7 +407,7 @@ class NumberKeyboardView @JvmOverloads constructor(
                 minOf(width, height) * 0.24f
             }
             val ink = if (isEnter) palette.enterText else palette.text
-            val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
+            val stroke = if (isEnter) resources.displayMetrics.density * 2.0f else (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
             if (isEnter) {
                 KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, stroke, iconPaint, iconPath)
             } else {

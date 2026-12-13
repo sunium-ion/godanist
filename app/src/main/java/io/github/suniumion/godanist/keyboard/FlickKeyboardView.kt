@@ -103,6 +103,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
     var showPopup: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                if (!value) popup.dismiss()
+            }
+        }
     var showFlickGuide: Boolean = true
         set(value) {
             if (field != value) {
@@ -662,13 +668,16 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
 
+        if (hypot(dx, dy) >= dp(14f)) {
+            mainHandler.removeCallbacks(oneHandedLongPressRunnable)
+        }
+
         val resolvedDirection = resolveDirection(key.spec, dx, dy)
         if (resolvedDirection != activeDirection) {
-            if (resolvedDirection != GodanDirection.CENTER) {
-                mainHandler.removeCallbacks(oneHandedLongPressRunnable)
-            }
             activeDirection = resolvedDirection
-            updatePopupForActiveKey()
+            if (!cursorRepeatStarted) {
+                updatePopupForActiveKey()
+            }
             onStepFeedback()
         }
     }
@@ -756,6 +765,25 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun cancelInput() {
         clearActiveKeyState()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            clearActiveKeyState()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            clearActiveKeyState()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        clearActiveKeyState()
+        super.onDetachedFromWindow()
     }
 
     private fun clearActiveKeyState() {

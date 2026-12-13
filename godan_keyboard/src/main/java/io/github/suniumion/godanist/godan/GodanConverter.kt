@@ -84,6 +84,8 @@ object GodanConverter {
         put("lya", "ゃ"); put("lyi", "ぃ"); put("lyu", "ゅ"); put("lye", "ぇ"); put("lyo", "ょ")
         put("xya", "ゃ"); put("xyi", "ぃ"); put("xyu", "ゅ"); put("xye", "ぇ"); put("xyo", "ょ")
         put("ltu", "っ"); put("ltsu", "っ"); put("xtu", "っ"); put("xtsu", "っ")
+        put("lka", "ヵ"); put("lke", "ヶ")
+        put("xka", "ヵ"); put("xke", "ヶ")
         put("lwa", "ゎ"); put("xwa", "ゎ")
     }
 
@@ -184,12 +186,6 @@ object GodanConverter {
         if (code == "Q") {
             return flush(composing) + "っ"
         }
-        if (code == "xi") {
-            return flush(composing) + "ぃ"
-        }
-        if (code == "xe") {
-            return flush(composing) + "ぇ"
-        }
         if (code == "\\") {
             val (head, pending) = splitPendingTail(composing)
             return if (pending == "n") {
@@ -209,7 +205,9 @@ object GodanConverter {
 
         when (code) {
             "#" -> return resolvePalatal(composing, vowel = "a", appendU = false, standalone = "ゃ")
+            "+" -> return resolvePalatal(composing, vowel = "i", appendU = false, standalone = "ぃ")
             "^" -> return resolvePalatal(composing, vowel = "u", appendU = false, standalone = "ゅ")
+            "_" -> return resolvePalatal(composing, vowel = "e", appendU = false, standalone = "ぇ")
             "|" -> return resolvePalatal(composing, vowel = "o", appendU = false, standalone = "ょ")
             "Y" -> return resolvePalatal(composing, vowel = "u", appendU = true, standalone = "いう")
             "Z" -> return resolvePalatal(composing, vowel = "o", appendU = true, standalone = "よう")
@@ -274,7 +272,7 @@ object GodanConverter {
             }
             else -> {
                 val fallbackVowel = when (vowel) {
-                    "o" -> "e"
+                    "o", "e" -> "e"
                     else -> "i"
                 }
                 resolveConsonantPlusVowel(pending, fallbackVowel)

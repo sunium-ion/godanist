@@ -42,10 +42,13 @@ class SymbolKeyboardView @JvmOverloads constructor(
 
     var showKeyBorders: Boolean = true
         set(value) {
+            if (field == value) return
             field = value
             applyThemeToStaticChrome()
             gridAdapter.notifyDataSetChanged()
         }
+
+    var recordHistory: Boolean = true
 
     var onLiteral: (String) -> Unit = {}
     var onDirectLiteral: (String) -> Unit = {}
@@ -250,6 +253,25 @@ class SymbolKeyboardView @JvmOverloads constructor(
         }
     }
 
+    fun clearHistory() {
+        historyStore.clear()
+        refreshHistory()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         cancelBackspaceRepeat()
         super.onDetachedFromWindow()
@@ -306,7 +328,8 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setPadding(dp(12), dp(4), dp(12), dp(4))
                 setTextColor(if (selected) palette.text else palette.subText)
-                typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                val baseTf = customTypeface ?: Typeface.DEFAULT
+                typeface = if (selected) Typeface.create(baseTf, Typeface.BOLD) else baseTf
                 background = if (selected) {
                     roundedDrawable(palette.candidateHighlight, dp(14).toFloat(), strokeColor = palette.accent, strokeWidth = dp(1))
                 } else {
@@ -332,7 +355,8 @@ class SymbolKeyboardView @JvmOverloads constructor(
         for ((category, tab) in majorTabButtons) {
             val selected = category == activeMajor
             tab.setTextColor(if (selected) palette.text else palette.subText)
-            tab.typeface = if (selected) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            val baseTf = customTypeface ?: Typeface.DEFAULT
+            tab.typeface = if (selected) Typeface.create(baseTf, Typeface.BOLD) else baseTf
             tab.background = if (selected) {
                 roundedDrawable(
                     palette.candidateHighlight,
@@ -394,7 +418,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun cancelBackspaceRepeat() {
+    fun cancelBackspaceRepeat() {
         isBackspacePressed = false
         removeCallbacks(repeatRunnable)
     }
@@ -471,7 +495,9 @@ class SymbolKeyboardView @JvmOverloads constructor(
                 setOnClickListener {
                     onInteraction()
                     onKeyTouchFeedback()
-                    historyStore.record(item)
+                    if (recordHistory) {
+                        historyStore.record(item)
+                    }
                     if (currentDirectCommit || SymbolCatalog.isDirectCommitSymbol(item)) {
                         onDirectLiteral(item)
                     } else {
@@ -484,51 +510,23 @@ class SymbolKeyboardView @JvmOverloads constructor(
 
     private inner class IconActionView(
         context: Context,
-        private val isEnter: Boolean,
+        @Suppress("UNUSED_PARAMETER") isEnter: Boolean = false,
     ) : View(context) {
         private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val iconPath = Path()
-        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val pillRect = android.graphics.RectF()
-
-        override fun drawableStateChanged() {
-            super.drawableStateChanged()
-            if (isEnter && !showKeyBorders) {
-                invalidate()
-            }
-        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            if (isEnter && !showKeyBorders) {
-                val enterW = (w * 0.80f).coerceIn(dp(38).toFloat(), (w - dp(8)).coerceAtLeast(dp(38).toFloat()))
-                val enterH = (h * 0.64f).coerceIn(dp(28).toFloat(), dp(36).toFloat())
-                pillRect.set(cx - enterW * 0.5f, cy - enterH * 0.5f, cx + enterW * 0.5f, cy + enterH * 0.5f)
-                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
-                val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
-                canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
-            }
-            val r = if (isEnter && !showKeyBorders) {
-                minOf(pillRect.width(), pillRect.height()) * 0.25f
-            } else {
-                minOf(width, height) * 0.24f
-            }
-            val ink = if (isEnter) palette.enterText else palette.text
+            val cx = width * 0.5f
+            val cy = height * 0.5f
+            val r = minOf(width, height) * 0.24f
             val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
-            if (isEnter) {
-                KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, stroke, iconPaint, iconPath)
-            } else {
-                KeyboardKeyIcons.drawBackspace(canvas, cx, cy, r, ink, stroke, iconPaint, iconPath)
-            }
+            KeyboardKeyIcons.drawBackspace(canvas, cx, cy, r, palette.text, stroke, iconPaint, iconPath)
         }
     }
 
     companion object {
-        private const val PREFS_NAME = "godanist_symbol_history"
+        const val PREFS_NAME = "godanist_symbol_history"
         private const val GRID_SPAN_COUNT = 6
         private const val SUB_TAB_HEIGHT_DP = 38
         private const val BOTTOM_BAR_HEIGHT_DP = 46

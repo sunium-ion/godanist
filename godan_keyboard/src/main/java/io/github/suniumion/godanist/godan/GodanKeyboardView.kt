@@ -276,7 +276,7 @@ class GodanKeyboardView @JvmOverloads constructor(
                 val newY = event.getY(pointerIndex)
                 val hitNewKey = findKeyAt(newX, newY)
                 if (hitNewKey != null) {
-                    if (activeKey != null && !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted) {
+                    if (activeKey != null && !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted && !oneHandedLongPressTriggered) {
                         commitActiveKey()
                     } else {
                         clearActiveKeyState()
@@ -403,11 +403,18 @@ class GodanKeyboardView @JvmOverloads constructor(
             return
         }
 
+        if (hypot(dx, dy) >= dp(14f)) {
+            mainHandler.removeCallbacks(oneHandedLongPressRunnable)
+        }
+
         val resolvedDirection = resolveDirection(key.spec, dx, dy)
         if (resolvedDirection != activeDirection) {
             activeDirection = resolvedDirection
             key.activeDirection = resolvedDirection
-            updatePopupForActiveKey()
+            onStepFeedback()
+            if (!cursorRepeatStarted) {
+                updatePopupForActiveKey()
+            }
         }
     }
 

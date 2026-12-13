@@ -216,6 +216,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private val deleteRepeatRunnable = object : Runnable {
         override fun run() {
+            if (!inputAllowed()) {
+                clearActiveState()
+                return
+            }
             val kv = activeKeyView ?: return
             if ((kv.spec.action as? KeyAction.CmdKey)?.command == QwertyCommand.BACKSPACE && !inDeleteSlide) {
                 deleteRepeatStarted = true
@@ -228,6 +232,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     private val longPressAccentRunnable = Runnable {
+        if (!inputAllowed()) {
+            clearActiveState()
+            return@Runnable
+        }
         val kv = activeKeyView ?: return@Runnable
         val charKey = kv.spec.action as? KeyAction.CharKey ?: return@Runnable
         if (mode != QwertyMode.ENGLISH || upFlickDigitFired || inSpaceDrag || inDeleteSlide) return@Runnable
@@ -424,7 +432,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 val idx = event.actionIndex
                 val hit = findKeyAt(event.getX(idx), event.getY(idx))
                 if (hit != null) {
-                    if (activeKeyView != null && !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted) {
+                    if (activeKeyView != null && !inSpaceDrag && !inDeleteSlide && !deleteRepeatStarted && !cursorRepeatStarted && !oneHandedLongPressTriggered) {
                         commitActiveKey()
                     } else {
                         clearActiveState()
@@ -573,7 +581,9 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
             if (resolved != activeArrowCommand) {
                 activeArrowCommand = resolved
-                showArrowPopup(kv, resolved)
+                if (!cursorRepeatStarted) {
+                    showArrowPopup(kv, resolved)
+                }
                 onStepFeedback()
             }
             return
@@ -667,6 +677,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private val cursorRepeatRunnable = object : Runnable {
         override fun run() {
+            if (!inputAllowed()) {
+                clearActiveState()
+                return
+            }
             val kv = activeKeyView ?: return
             val cmd = activeArrowCommand ?: (kv.spec.action as? KeyAction.CmdKey)?.command ?: return
             if (cmd != QwertyCommand.CURSOR_LEFT &&
@@ -683,6 +697,10 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     private val oneHandedLongPressRunnable = Runnable {
+        if (!inputAllowed()) {
+            clearActiveState()
+            return@Runnable
+        }
         val kv = activeKeyView ?: return@Runnable
         val cmd = (kv.spec.action as? KeyAction.CmdKey)?.command ?: return@Runnable
         when (cmd) {
@@ -841,6 +859,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         if (accentPopupWindow.isShowing) {
             runCatching { accentPopupWindow.dismiss() }
         }
+        arrowPopup.dismiss()
     }
 
     private fun findKeyAt(x: Float, y: Float): QwertyKeyView? {
@@ -852,6 +871,20 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
         return null
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            cancelInput()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            cancelInput()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -971,7 +1004,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
                 QwertyCommand.CURSOR_LEFT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, minDim * 0.22f,
+                        canvas, cx, cy, minDim * 0.20f,
                         pointRight = false,
                         ink = ink,
                         paint = iconPaint,
@@ -981,7 +1014,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
                 QwertyCommand.CURSOR_RIGHT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, minDim * 0.22f,
+                        canvas, cx, cy, minDim * 0.20f,
                         pointRight = true,
                         ink = ink,
                         paint = iconPaint,

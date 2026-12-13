@@ -239,11 +239,11 @@ internal class GodanKeyView(
                 return
             }
             cmd == GodanCommand.CURSOR_LEFT -> {
-                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.16f, pointRight = false, ink = ink, paint = iconPaint, path = iconPath)
+                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.19f, pointRight = false, ink = ink, paint = iconPaint, path = iconPath)
                 return
             }
             cmd == GodanCommand.CURSOR_RIGHT -> {
-                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.16f, pointRight = true, ink = ink, paint = iconPaint, path = iconPath)
+                KeyboardKeyIcons.drawTriangleHorizontal(canvas, cx, cy, minDim * 0.19f, pointRight = true, ink = ink, paint = iconPaint, path = iconPath)
                 return
             }
             cmd == GodanCommand.SPACE && !hasComposingText -> {

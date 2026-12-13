@@ -37,6 +37,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
 
     var showKeyBorders: Boolean = true
         set(value) {
+            if (field == value) return
             field = value
             applyTheme()
             adapter.notifyDataSetChanged()
@@ -92,7 +93,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             setPadding(dp(12), dp(2), dp(8), dp(2))
         }
         titleView = TextView(context).apply {
-            text = "クリップボード"
+            text = context.getString(io.github.suniumion.godanist.R.string.toolbar_clipboard)
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.CENTER_VERTICAL
@@ -248,6 +249,20 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         adapter.notifyDataSetChanged()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            cancelBackspaceRepeat()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         cancelBackspaceRepeat()
         super.onDetachedFromWindow()
@@ -307,7 +322,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun cancelBackspaceRepeat() {
+    fun cancelBackspaceRepeat() {
         isBackspacePressed = false
         removeCallbacks(repeatRunnable)
     }
@@ -465,8 +480,15 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             val cy = h * 0.5f
             if (isEnter) {
                 KeyboardKeyIcons.computeEnterPillRect(w, h, resources.displayMetrics.density, pillRect)
-                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 val radius = minOf(pillRect.width(), pillRect.height()) * 0.5f
+                if (showKeyBorders) {
+                    pillPaint.color = palette.keyShadow
+                    val shadowOffset = resources.displayMetrics.density
+                    pillRect.offset(0f, shadowOffset)
+                    canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
+                    pillRect.offset(0f, -shadowOffset)
+                }
+                pillPaint.color = if (isPressed) palette.enterKeyPressed else palette.enterKey
                 canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
             }
             val r = if (isEnter) {
@@ -475,7 +497,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
                 minOf(width, height) * 0.24f
             }
             val ink = if (isEnter) palette.enterText else palette.text
-            val stroke = (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
+            val stroke = if (isEnter) resources.displayMetrics.density * 2.0f else (resources.displayMetrics.density * 1.9f).coerceAtLeast(2f)
             if (isEnter) {
                 KeyboardKeyIcons.drawEnterAction(canvas, cx, cy, r, enterAction, ink, stroke, iconPaint, iconPath)
             } else {
