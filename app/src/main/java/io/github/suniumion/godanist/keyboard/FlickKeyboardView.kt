@@ -899,7 +899,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 FlickCommand.CURSOR_LEFT, FlickCommand.CURSOR_RIGHT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, minDim * 0.20f,
+                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
                         pointRight = (cmd == FlickCommand.CURSOR_RIGHT),
                         ink = ink,
                         paint = iconPaint,
@@ -908,16 +908,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                     return
                 }
                 FlickCommand.SPACE -> {
-                    val label = when {
-                        mode == FlickKeyboardMode.JAPANESE && hasComposingText -> "変換"
-                        mode == FlickKeyboardMode.JAPANESE -> "空白"
-                        else -> "Space"
+                    if (mode == FlickKeyboardMode.JAPANESE && hasComposingText) {
+                        centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
+                        centerPaint.textSize = sp(13.5f)
+                        centerPaint.color = ink
+                        val fm = centerPaint.fontMetrics
+                        canvas.drawText("変換", cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
+                    } else {
+                        KeyboardKeyIcons.drawSpaceBar(
+                            canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect),
+                            ink, dp(2.0f), iconPaint, iconPath,
+                        )
                     }
-                    centerPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
-                    centerPaint.textSize = sp(13.5f)
-                    centerPaint.color = ink
-                    val fm = centerPaint.fontMetrics
-                    canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
                     return
                 }
                 FlickCommand.MODE_SWITCH -> {

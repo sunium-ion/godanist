@@ -352,4 +352,10 @@ object KeyboardKeyIcons {
 
     fun enterPillIconRadius(pillRect: RectF): Float =
         pillRect.height() * 0.27f
+
+    fun cursorTriangleRadius(keyRect: RectF): Float =
+        keyRect.width() * 0.18f
+
+    fun spaceBarRadius(keyRect: RectF): Float =
+        (keyRect.width() * 0.22f).coerceAtMost(keyRect.height() * 0.42f)
 }

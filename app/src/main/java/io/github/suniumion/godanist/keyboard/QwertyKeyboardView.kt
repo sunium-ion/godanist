@@ -1028,7 +1028,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
                 QwertyCommand.CURSOR_LEFT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, minDim * 0.20f,
+                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
                         pointRight = false,
                         ink = ink,
                         paint = iconPaint,
@@ -1038,7 +1038,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
                 QwertyCommand.CURSOR_RIGHT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, minDim * 0.20f,
+                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
                         pointRight = true,
                         ink = ink,
                         paint = iconPaint,
