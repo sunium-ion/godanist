@@ -65,6 +65,14 @@ class GodanKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var useHalfWidthSpace: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.useHalfWidthSpace = value }
+            }
+        }
+
     var enterAction: EnterAction = EnterAction.NEWLINE
         set(value) {
             if (field != value) {

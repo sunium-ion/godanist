@@ -701,6 +701,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                     layoutStyle = prefs.godanLayoutStyle
                     showDirectionalHints = prefs.showFlickGuide
                     showKeyBorders = prefs.showKeyBorders
+                    useHalfWidthSpace = prefs.useHalfWidthSpace
                     inputAllowed = { false }
                 }
                 JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
@@ -709,6 +710,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                     this.mode = FlickKeyboardMode.JAPANESE
                     showFlickGuide = prefs.showFlickGuide
                     showKeyBorders = prefs.showKeyBorders
+                    useHalfWidthSpace = prefs.useHalfWidthSpace
                     inputAllowed = { false }
                 }
                 JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {

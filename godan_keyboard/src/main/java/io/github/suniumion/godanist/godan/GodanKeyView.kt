@@ -81,6 +81,14 @@ internal class GodanKeyView(
             }
         }
 
+    var useHalfWidthSpace: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     var keySurfaceColor: Int = Color.WHITE
     var keyPressedColor: Int = 0xFFE0E6F0.toInt()
     var vowelSurfaceColor: Int = 0xFFE3ECFA.toInt()
@@ -240,22 +248,22 @@ internal class GodanKeyView(
             }
             cmd == GodanCommand.CURSOR_LEFT -> {
                 KeyboardKeyIcons.drawTriangleHorizontal(
-                    canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
+                    canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
                     pointRight = false, ink = ink, paint = iconPaint, path = iconPath,
                 )
                 return
             }
             cmd == GodanCommand.CURSOR_RIGHT -> {
                 KeyboardKeyIcons.drawTriangleHorizontal(
-                    canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
+                    canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
                     pointRight = true, ink = ink, paint = iconPaint, path = iconPath,
                 )
                 return
             }
             cmd == GodanCommand.SPACE && !hasComposingText -> {
                 KeyboardKeyIcons.drawSpaceBar(
-                    canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect),
-                    ink, dp(2.0f), iconPaint, iconPath,
+                    canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect, resources.displayMetrics.density),
+                    ink, dp(2.0f), iconPaint, iconPath, isHalfWidth = useHalfWidthSpace,
                 )
                 return
             }

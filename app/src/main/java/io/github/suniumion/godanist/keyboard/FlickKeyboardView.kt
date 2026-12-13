@@ -125,6 +125,14 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var useHalfWidthSpace: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.invalidate() }
+            }
+        }
+
     var hasComposingText: Boolean = false
         set(value) {
             if (field != value) {
@@ -899,7 +907,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 FlickCommand.CURSOR_LEFT, FlickCommand.CURSOR_RIGHT -> {
                     KeyboardKeyIcons.drawTriangleHorizontal(
-                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect),
+                        canvas, cx, cy, KeyboardKeyIcons.cursorTriangleRadius(rect, resources.displayMetrics.density),
                         pointRight = (cmd == FlickCommand.CURSOR_RIGHT),
                         ink = ink,
                         paint = iconPaint,
@@ -916,8 +924,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                         canvas.drawText("変換", cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
                     } else {
                         KeyboardKeyIcons.drawSpaceBar(
-                            canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect),
+                            canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect, resources.displayMetrics.density),
                             ink, dp(2.0f), iconPaint, iconPath,
+                            isHalfWidth = (mode == FlickKeyboardMode.ENGLISH) || useHalfWidthSpace,
                         )
                     }
                     return

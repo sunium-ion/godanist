@@ -117,6 +117,7 @@ object KeyboardKeyIcons {
         strokeWidth: Float,
         paint: Paint,
         path: Path,
+        isHalfWidth: Boolean = false,
     ) {
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
@@ -124,7 +125,7 @@ object KeyboardKeyIcons {
         paint.color = ink
         paint.strokeWidth = strokeWidth
 
-        val halfW = r * 1.15f
+        val halfW = if (isHalfWidth) r * 0.62f else r * 1.15f
         val topY = cy - r * 0.14f
         val bottomY = cy + r * 0.28f
         path.reset()
@@ -353,9 +354,9 @@ object KeyboardKeyIcons {
     fun enterPillIconRadius(pillRect: RectF): Float =
         pillRect.height() * 0.27f
 
-    fun cursorTriangleRadius(keyRect: RectF): Float =
-        keyRect.width() * 0.18f
+    fun cursorTriangleRadius(keyRect: RectF, density: Float): Float =
+        minOf(7.2f * density, keyRect.width() * 0.21f, keyRect.height() * 0.21f)
 
-    fun spaceBarRadius(keyRect: RectF): Float =
-        (keyRect.width() * 0.22f).coerceAtMost(keyRect.height() * 0.42f)
+    fun spaceBarRadius(keyRect: RectF, density: Float): Float =
+        minOf(9.5f * density, keyRect.width() * 0.22f, keyRect.height() * 0.22f)
 }

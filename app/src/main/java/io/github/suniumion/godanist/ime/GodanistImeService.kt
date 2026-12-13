@@ -1422,6 +1422,7 @@ class GodanistImeService : InputMethodService(),
         godanView.showPopup = prefs.showPopup
         godanView.showDirectionalHints = prefs.showFlickGuide
         godanView.showKeyBorders = prefs.showKeyBorders
+        godanView.useHalfWidthSpace = prefs.useHalfWidthSpace
         godanView.flickSensitivityValue = prefs.flickSensitivity
 
         flickView.setPalette(palette)
@@ -1429,6 +1430,7 @@ class GodanistImeService : InputMethodService(),
         flickView.showPopup = prefs.showPopup
         flickView.showFlickGuide = prefs.showFlickGuide
         flickView.showKeyBorders = prefs.showKeyBorders
+        flickView.useHalfWidthSpace = prefs.useHalfWidthSpace
         flickView.flickSensitivityValue = prefs.flickSensitivity
 
         qwertyView.setPalette(palette)
