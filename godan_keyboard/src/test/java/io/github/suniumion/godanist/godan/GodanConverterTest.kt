@@ -197,6 +197,19 @@ class GodanConverterTest {
         assertEquals("きゃ", typeCodes("k", "#"))
         assertEquals("きゅ", typeCodes("k", "^"))
         assertEquals("きょ", typeCodes("k", "|"))
+        assertEquals("ゃぃゅぇょ", typeCodes("#", "xi", "^", "xe", "|"))
+
+        val originalById = original.associateBy { it.id }
+        assertEquals(GodanSlotAction.Code("#"), originalById.getValue("r0_c1_a").right?.action)
+        assertEquals(GodanSlotAction.Code("xi"), originalById.getValue("r1_c1_i").right?.action)
+        assertEquals(GodanSlotAction.Code("^"), originalById.getValue("r2_c1_u").right?.action)
+        assertEquals(GodanSlotAction.Code("xe"), originalById.getValue("r3_c1_e").right?.action)
+        assertEquals(GodanSlotAction.Code("|"), originalById.getValue("r4_c1_o").right?.action)
+        assertEquals(GodanSlotAction.Code("q"), originalById.getValue("r0_c2_k").up?.action)
+        assertEquals(GodanSlotAction.Code("j"), originalById.getValue("r1_c2_s").up?.action)
+        assertEquals(GodanSlotAction.Code("c"), originalById.getValue("r2_c2_t").up?.action)
+        assertEquals(GodanSlotAction.Code("l"), originalById.getValue("r1_c3_m").up?.action)
+        assertEquals(GodanSlotAction.Code("x"), originalById.getValue("r2_c3_y").up?.action)
 
         for (style in listOf(GodanLayoutStyle.PLUS, GodanLayoutStyle.ORIGINAL)) {
             val digits = GodanDefaultLayout.keysFor(style)

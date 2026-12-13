@@ -184,6 +184,12 @@ object GodanConverter {
         if (code == "Q") {
             return flush(composing) + "っ"
         }
+        if (code == "xi") {
+            return flush(composing) + "ぃ"
+        }
+        if (code == "xe") {
+            return flush(composing) + "ぇ"
+        }
         if (code == "\\") {
             val (head, pending) = splitPendingTail(composing)
             return if (pending == "n") {

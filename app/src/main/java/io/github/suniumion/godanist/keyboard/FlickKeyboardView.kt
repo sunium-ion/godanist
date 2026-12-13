@@ -952,15 +952,60 @@ class FlickKeyboardView @JvmOverloads constructor(
                     canvas.drawText(subText, cx, rect.bottom - dp(5f) - sfm.descent, subPaint)
                 }
             } else {
+                val hasDirectionalHints = showFlickGuide && !spec.isSpecial && listOfNotNull(
+                    spec.left, spec.up, spec.right, spec.down,
+                ).any { it.label.isNotEmpty() }
+
                 centerPaint.textSize = when {
                     mainText.length >= 3 -> sp(14f)
                     mainText.length == 2 -> sp(15.5f)
+                    hasDirectionalHints -> sp(18.5f)
                     else -> sp(21f)
                 }
-                centerPaint.color = ink
+                centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER && !spec.isSpecial) {
+                    palette.accent
+                } else {
+                    ink
+                }
                 val fm = centerPaint.fontMetrics
                 canvas.drawText(mainText, cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
+
+                if (hasDirectionalHints) {
+                    drawDirectionalHints(canvas)
+                }
             }
+        }
+
+        private fun drawDirectionalHints(canvas: Canvas) {
+            val hintSize = (min(rect.width(), rect.height()) * 0.19f).coerceIn(sp(9f), sp(11.5f))
+            subPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
+            subPaint.textSize = hintSize
+            val sfm = subPaint.fontMetrics
+            val verticalCenterOffset = -(sfm.ascent + sfm.descent) * 0.5f
+            val dimInk = ColorUtils.setAlphaComponent(palette.subText, 185)
+
+            fun drawHint(slot: FlickSlot?, dir: GodanDirection, x: Float, baselineY: Float) {
+                if (slot == null || slot.label.isEmpty()) return
+                val selected = isKeyPressed && activeDirection == dir
+                subPaint.color = if (selected) palette.accent else dimInk
+                subPaint.typeface = if (selected) {
+                    Typeface.create(customTypeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                } else {
+                    customTypeface ?: Typeface.SANS_SERIF
+                }
+                canvas.drawText(slot.label, x, baselineY, subPaint)
+            }
+
+            val cx = rect.centerX()
+            val hintOffsetX = min(rect.width() * 0.25f, dp(19f))
+            val midY = rect.centerY() + verticalCenterOffset
+            val upY = rect.top + dp(1.5f) - sfm.ascent
+            val downY = rect.bottom - dp(1.5f) - sfm.descent
+
+            drawHint(spec.left, GodanDirection.LEFT, cx - hintOffsetX, midY)
+            drawHint(spec.right, GodanDirection.RIGHT, cx + hintOffsetX, midY)
+            drawHint(spec.up, GodanDirection.UP, cx, upY)
+            drawHint(spec.down, GodanDirection.DOWN, cx, downY)
         }
     }
 

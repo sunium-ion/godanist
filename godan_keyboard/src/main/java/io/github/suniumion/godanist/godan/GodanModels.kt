@@ -332,7 +332,7 @@ object GodanDefaultLayout {
                 center = code("a", "A", "あ"),
                 left = code("$", "っ", "あっ"),
                 up = code("<", "ん", "あん"),
-                right = code("A", "あい", "あい"),
+                right = code("#", "ゃ", "ゃ"),
                 down = literal("１", "1", "１"),
             )
         },
@@ -340,7 +340,7 @@ object GodanDefaultLayout {
             it.copy(
                 center = code("k", "K", "ｋ"),
                 left = code("ky", "ky", "ｋｙ"),
-                up = code("gy", "gy", "ｇｙ"),
+                up = code("q", "q", "ｑ"),
                 right = code("g", "g", "ｇ"),
                 down = literal("２", "2", "２"),
             )
@@ -359,7 +359,7 @@ object GodanDefaultLayout {
                 center = code("i", "I", "い"),
                 left = code("%", "っ", "いっ"),
                 up = code(">", "ん", "いん"),
-                right = code("Y", "ゅう", "ゅう"),
+                right = code("xi", "ぃ", "ぃ"),
                 down = literal("４", "4", "４"),
             )
         },
@@ -376,7 +376,7 @@ object GodanDefaultLayout {
             it.copy(
                 center = code("m", "M", "ｍ"),
                 left = literal("「"),
-                up = literal("："),
+                up = code("l", "l", "ｌ"),
                 right = literal("」"),
                 down = literal("６", "6", "６"),
             )
@@ -389,7 +389,7 @@ object GodanDefaultLayout {
                 center = code("u", "U", "う"),
                 left = code("&", "っ", "うっ"),
                 up = code("{", "ん", "うん"),
-                right = code("U", "うう", "うう"),
+                right = code("^", "ゅ", "ゅ"),
                 down = literal("７", "7", "７"),
             )
         },
@@ -397,7 +397,7 @@ object GodanDefaultLayout {
             it.copy(
                 center = code("t", "T", "ｔ"),
                 left = code("ch", "ch", "ｃｈ"),
-                up = code("Q", "っ", "っ"),
+                up = code("c", "c", "ｃ"),
                 right = code("d", "d", "ｄ"),
                 down = literal("８", "8", "８"),
             )
@@ -406,7 +406,7 @@ object GodanDefaultLayout {
             it.copy(
                 center = code("y", "Y", "ｙ"),
                 left = literal("（"),
-                up = code("ry", "ry", "ｒｙ"),
+                up = code("x", "x", "ｘ"),
                 right = literal("）"),
                 down = literal("９", "9", "９"),
             )
@@ -416,7 +416,7 @@ object GodanDefaultLayout {
                 center = code("e", "E", "え"),
                 left = code("=", "っ", "えっ"),
                 up = code("}", "ん", "えん"),
-                right = code("E", "えい", "えい"),
+                right = code("xe", "ぇ", "ぇ"),
                 down = code("Z", "ょう", "ょう"),
             )
         },
@@ -443,7 +443,7 @@ object GodanDefaultLayout {
                 center = code("o", "O", "お"),
                 left = code("@", "っ", "おっ"),
                 up = code("~", "ん", "おん"),
-                right = code("O", "おう", "おう"),
+                right = code("|", "ょ", "ょ"),
                 down = null,
             )
         },
