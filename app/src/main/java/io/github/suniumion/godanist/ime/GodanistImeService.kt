@@ -216,10 +216,10 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             onToggleOneHanded = {
-                prefs.oneHandedMode = when (prefs.oneHandedMode) {
-                    OneHandedMode.OFF -> OneHandedMode.RIGHT
-                    OneHandedMode.RIGHT -> OneHandedMode.LEFT
-                    OneHandedMode.LEFT -> OneHandedMode.OFF
+                prefs.oneHandedMode = if (prefs.oneHandedMode == OneHandedMode.OFF) {
+                    prefs.lastOneHandedSide
+                } else {
+                    OneHandedMode.OFF
                 }
             }
             onOpenClipboard = {
@@ -407,7 +407,7 @@ class GodanistImeService : InputMethodService(),
         }.resourceId
 
         oneHandedExitBtn = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_one_handed_exit_24)
+            setImageResource(R.drawable.ic_one_handed_active_24)
             setBackgroundResource(borderlessRippleBg)
             contentDescription = getString(R.string.one_handed_exit)
             scaleType = ImageView.ScaleType.CENTER_INSIDE

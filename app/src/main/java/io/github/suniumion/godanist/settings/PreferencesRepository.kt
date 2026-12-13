@@ -114,7 +114,25 @@ class PreferencesRepository(context: Context) {
 
     var oneHandedMode: OneHandedMode
         get() = OneHandedMode.fromPref(prefs.getString(KEY_ONE_HANDED_MODE, null))
-        set(value) = prefs.edit().putString(KEY_ONE_HANDED_MODE, value.prefValue).apply()
+        set(value) {
+            prefs.edit().apply {
+                putString(KEY_ONE_HANDED_MODE, value.prefValue)
+                if (value == OneHandedMode.LEFT || value == OneHandedMode.RIGHT) {
+                    putString(KEY_LAST_ONE_HANDED_SIDE, value.prefValue)
+                }
+            }.apply()
+        }
+
+    var lastOneHandedSide: OneHandedMode
+        get() = when (prefs.getString(KEY_LAST_ONE_HANDED_SIDE, null)) {
+            OneHandedMode.LEFT.prefValue -> OneHandedMode.LEFT
+            else -> OneHandedMode.RIGHT
+        }
+        set(value) {
+            if (value == OneHandedMode.LEFT || value == OneHandedMode.RIGHT) {
+                prefs.edit().putString(KEY_LAST_ONE_HANDED_SIDE, value.prefValue).apply()
+            }
+        }
 
     var oneHandedScale: Int
         get() = prefs.getInt(KEY_ONE_HANDED_SCALE, 84).coerceIn(75, 92)
@@ -195,6 +213,7 @@ class PreferencesRepository(context: Context) {
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_KEYBOARD_FONT = "keyboard_font"
         const val KEY_ONE_HANDED_MODE = "one_handed_mode"
+        const val KEY_LAST_ONE_HANDED_SIDE = "last_one_handed_side"
         const val KEY_ONE_HANDED_SCALE = "one_handed_scale"
         val ONE_HANDED_SCALE_STEPS = intArrayOf(78, 84, 90)
         const val KEY_SOUND = "key_sound"
