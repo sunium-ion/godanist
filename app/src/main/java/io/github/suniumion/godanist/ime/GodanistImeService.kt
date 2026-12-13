@@ -209,6 +209,7 @@ class GodanistImeService : InputMethodService(),
                 startActivity(intent)
             }
             onCycleTheme = {
+                performKeyFeedback()
                 prefs.themeMode = when (prefs.themeMode) {
                     ThemeMode.DYNAMIC -> ThemeMode.LIGHT
                     ThemeMode.LIGHT -> ThemeMode.DARK
@@ -216,6 +217,7 @@ class GodanistImeService : InputMethodService(),
                 }
             }
             onToggleOneHanded = {
+                performKeyFeedback()
                 prefs.oneHandedMode = if (prefs.oneHandedMode == OneHandedMode.OFF) {
                     prefs.lastOneHandedSide
                 } else {
@@ -728,6 +730,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        if (key == PreferencesRepository.KEY_LAST_ONE_HANDED_SIDE) return
         applyAllPreferences()
         if (key == PreferencesRepository.KEY_LEARNING_ENABLED ||
             key == PreferencesRepository.KEY_CLIPBOARD_RETENTION
