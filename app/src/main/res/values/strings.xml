@@ -61,8 +61,8 @@
     <string name="settings_sound_title">キー操作音</string>
     <string name="settings_vibration_title">キー操作バイブレーション</string>
     <string name="settings_popup_title">キーポップアップ表示</string>
-    <string name="settings_key_borders_title">キーの枠を表示（オフでフラット表示）</string>
-    <string name="settings_flick_guide_title">GODAN フリックガイド表示</string>
+    <string name="settings_key_borders_title">キーの枠を表示</string>
+    <string name="settings_flick_guide_title">フリックガイド表示</string>
     <string name="settings_number_row_title">QWERTY 数字行を表示</string>
     <string name="settings_half_space_title">日本語入力時も半角スペースを使う</string>
     <string name="settings_two_row_candidates_title">変換候補を2行で表示</string>
@@ -73,7 +73,7 @@
     <string name="settings_user_dict_enable_title">ユーザー辞書を使用</string>
     <string name="settings_user_dict_manage_title">単語リスト（ユーザー辞書）</string>
     <string name="settings_user_dict_manage_summary">よく使う単語の登録・編集・TSV入出力</string>
-    <string name="settings_learning_enable_title">学習機能（変換・次単語予測）</string>
+    <string name="settings_learning_enable_title">学習機能</string>
     <string name="settings_learning_enable_summary">Mozc エンジン内で変換履歴と次単語遷移をローカル学習します</string>
     <string name="settings_learning_clear_title">学習履歴を消去</string>
     <string name="settings_learning_clear_summary">端末内の変換履歴と次単語学習データを消去します</string>
