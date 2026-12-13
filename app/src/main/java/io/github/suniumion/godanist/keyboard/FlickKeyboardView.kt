@@ -375,11 +375,19 @@ class FlickKeyboardView @JvmOverloads constructor(
             center = FlickSlot("⌫", SlotAction.Cmd(FlickCommand.BACKSPACE)),
         ),
         FlickKeySpec(
-            col = 4, row = 1, isSpecial = true, isSpace = true,
+            col = 4, row = 1, isSpecial = true,
+            center = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
+            left = FlickSlot("◀", SlotAction.Cmd(FlickCommand.CURSOR_LEFT)),
+            up = FlickSlot("▲", SlotAction.Cmd(FlickCommand.CURSOR_UP)),
+            right = FlickSlot("▶", SlotAction.Cmd(FlickCommand.CURSOR_RIGHT)),
+            down = FlickSlot("▼", SlotAction.Cmd(FlickCommand.CURSOR_DOWN)),
+        ),
+        FlickKeySpec(
+            col = 4, row = 2, isSpecial = true, isSpace = true,
             center = FlickSlot("空白", SlotAction.Cmd(FlickCommand.SPACE)),
         ),
         FlickKeySpec(
-            col = 4, row = 2, rowSpan = 2, isSpecial = true, isEnter = true,
+            col = 4, row = 3, isSpecial = true, isEnter = true,
             center = FlickSlot("Enter", SlotAction.Cmd(FlickCommand.ENTER)),
         ),
     )
