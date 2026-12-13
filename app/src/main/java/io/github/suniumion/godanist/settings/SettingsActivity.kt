@@ -33,6 +33,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.ime.GodanistImeService
+import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
@@ -54,6 +55,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var keyboardAppearanceSummary: TextView
     private lateinit var otpPermissionSummary: TextView
+    private lateinit var clipboardRetentionSummary: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -258,6 +260,52 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         otpPermissionSummary = otpPermSum
+
+        val (_, retentionSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_clipboard_retention_title),
+            summary = "",
+        ) {
+            showClipboardRetentionDialog()
+        }
+        clipboardRetentionSummary = retentionSum
+    }
+
+    private fun showClipboardRetentionDialog() {
+        val options = ClipboardRetention.entries
+        val labels = options.map { clipboardRetentionLabel(it) }.toTypedArray()
+        val checked = options.indexOf(prefs.clipboardRetention).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_clipboard_retention_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val selected = options[which]
+                prefs.clipboardRetention = selected
+                ClipboardHistoryStore(
+                    getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
+                ).apply {
+                    retentionDurationMs = selected.durationMs
+                    pruneExpired()
+                }
+                refreshClipboardRetentionSummary()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun clipboardRetentionLabel(retention: ClipboardRetention): String = when (retention) {
+        ClipboardRetention.ONE_HOUR -> getString(R.string.settings_clipboard_retention_1h)
+        ClipboardRetention.TWENTY_FOUR_HOURS -> getString(R.string.settings_clipboard_retention_24h)
+        ClipboardRetention.SEVEN_DAYS -> getString(R.string.settings_clipboard_retention_7d)
+        ClipboardRetention.THIRTY_DAYS -> getString(R.string.settings_clipboard_retention_30d)
+        ClipboardRetention.UNLIMITED -> getString(R.string.settings_clipboard_retention_unlimited)
+    }
+
+    private fun refreshClipboardRetentionSummary() {
+        clipboardRetentionSummary.text = getString(
+            R.string.settings_clipboard_retention_summary_format,
+            clipboardRetentionLabel(prefs.clipboardRetention),
+        )
     }
 
     private fun buildDictionarySection(container: LinearLayout) {
@@ -386,6 +434,7 @@ class SettingsActivity : AppCompatActivity() {
                 R.string.settings_otp_permission_missing
             },
         )
+        refreshClipboardRetentionSummary()
     }
 
     private fun showUserDictionaryDialog() {

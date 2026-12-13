@@ -17,7 +17,7 @@
     <string name="settings_section_theme">テーマ・外観</string>
     <string name="settings_section_appearance">外観・表示</string>
     <string name="settings_section_operation">操作・入力</string>
-    <string name="settings_section_assist">入力補助（OTP・通知）</string>
+    <string name="settings_section_assist">入力補助（OTP・クリップボード）</string>
     <string name="settings_section_keyboard_options">選択中キーボードの設定</string>
     <string name="settings_appearance_page_title">配列・テーマ・外観</string>
     <string name="settings_preview_tab_jp">日本語</string>
@@ -37,6 +37,13 @@
     <string name="settings_otp_permission_title">通知へのアクセス許可</string>
     <string name="settings_otp_permission_granted">許可済み（通知から認証コードを自動抽出します）</string>
     <string name="settings_otp_permission_missing">未許可（タップして端末の通知アクセス設定を開く）</string>
+    <string name="settings_clipboard_retention_title">クリップボードの保存期間</string>
+    <string name="settings_clipboard_retention_1h">1時間</string>
+    <string name="settings_clipboard_retention_24h">24時間</string>
+    <string name="settings_clipboard_retention_7d">7日間</string>
+    <string name="settings_clipboard_retention_30d">30日間</string>
+    <string name="settings_clipboard_retention_unlimited">無期限</string>
+    <string name="settings_clipboard_retention_summary_format">%1$s（ピン留め項目は期限なし）</string>
     <string name="settings_selected_badge">選択中</string>
     <string name="settings_try_typing_hint">ここで試し打ち（Godan / QWERTY）…</string>
 

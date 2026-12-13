@@ -56,6 +56,32 @@ class ClipboardHistoryStoreTest {
         assertTrue(store.getEntries().isEmpty())
     }
 
+    @Test
+    fun retentionExpiresOldUnpinnedEntriesWhileKeepingPinnedAndRecent() {
+        var now = 1_000L
+        val prefs = InMemorySharedPreferences()
+        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { now })
+
+        store.record("pinned-old")
+        val pinnedId = store.getEntries().first().id
+        store.togglePin(pinnedId)
+
+        now = 2_000L
+        store.record("unpinned-old")
+
+        now = 9_000L
+        store.record("unpinned-recent")
+
+        now = 10_000L
+        store.retentionDurationMs = 5_000L
+
+        assertEquals(listOf("pinned-old", "unpinned-recent"), store.getEntries().map { it.text })
+
+        // Expired entry is purged from persisted storage
+        store.retentionDurationMs = null
+        assertEquals(listOf("pinned-old", "unpinned-recent"), store.getEntries().map { it.text })
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = linkedMapOf<String, Any?>()
 

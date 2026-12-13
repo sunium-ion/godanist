@@ -58,6 +58,19 @@ enum class KeyboardFont(val prefValue: String) {
     }
 }
 
+enum class ClipboardRetention(val prefValue: String, val durationMs: Long?) {
+    ONE_HOUR("1h", 60L * 60L * 1000L),
+    TWENTY_FOUR_HOURS("24h", 24L * 60L * 60L * 1000L),
+    SEVEN_DAYS("7d", 7L * 24L * 60L * 60L * 1000L),
+    THIRTY_DAYS("30d", 30L * 24L * 60L * 60L * 1000L),
+    UNLIMITED("unlimited", null);
+
+    companion object {
+        fun fromPref(value: String?): ClipboardRetention =
+            entries.firstOrNull { it.prefValue == value } ?: UNLIMITED
+    }
+}
+
 class PreferencesRepository(context: Context) {
     val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -155,6 +168,10 @@ class PreferencesRepository(context: Context) {
         get() = prefs.getBoolean(KEY_OTP_AUTO_FILL, true)
         set(value) = prefs.edit().putBoolean(KEY_OTP_AUTO_FILL, value).apply()
 
+    var clipboardRetention: ClipboardRetention
+        get() = ClipboardRetention.fromPref(prefs.getString(KEY_CLIPBOARD_RETENTION, null))
+        set(value) = prefs.edit().putString(KEY_CLIPBOARD_RETENTION, value.prefValue).apply()
+
     companion object {
         private const val PREFS_NAME = "godanist_prefs"
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
@@ -178,5 +195,6 @@ class PreferencesRepository(context: Context) {
         const val KEY_USER_DICT_ENABLED = "user_dictionary_enabled"
         const val KEY_LEARNING_ENABLED = "learning_enabled"
         const val KEY_OTP_AUTO_FILL = "otp_auto_fill_enabled"
+        const val KEY_CLIPBOARD_RETENTION = "clipboard_retention"
     }
 }

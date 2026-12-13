@@ -27,6 +27,7 @@ class ClipboardHistoryStore(
     }
 
     var onChanged: () -> Unit = {}
+    var retentionDurationMs: Long? = null
 
     fun attachSystemClipboard(context: Context) {
         appContext = context.applicationContext
@@ -85,7 +86,36 @@ class ClipboardHistoryStore(
             .filter { it.isNotEmpty() }
             .mapNotNull(::decodeEntry)
             .toList()
-        return sortPinnedFirst(parsed).take(maxSize)
+        val retentionMs = retentionDurationMs
+        val valid = if (retentionMs != null && retentionMs > 0L) {
+            val cutoff = nowProvider() - retentionMs
+            parsed.filter { it.pinned || it.timestampMs >= cutoff }
+        } else {
+            parsed
+        }
+        val sorted = sortPinnedFirst(valid).take(maxSize)
+        if (valid.size != parsed.size) {
+            saveEntries(sorted)
+        }
+        return sorted
+    }
+
+    fun pruneExpired(): Boolean {
+        val retentionMs = retentionDurationMs ?: return false
+        if (retentionMs <= 0L) return false
+        val raw = prefs.getString(KEY_ENTRIES, null).orEmpty()
+        if (raw.isEmpty()) return false
+        val parsed = raw.split('\n')
+            .asSequence()
+            .filter { it.isNotEmpty() }
+            .mapNotNull(::decodeEntry)
+            .toList()
+        val cutoff = nowProvider() - retentionMs
+        val valid = parsed.filter { it.pinned || it.timestampMs >= cutoff }
+        if (valid.size == parsed.size) return false
+        saveEntries(sortPinnedFirst(valid).take(maxSize))
+        onChanged()
+        return true
     }
 
     fun record(text: String): Boolean {
