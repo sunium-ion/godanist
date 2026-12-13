@@ -1,6 +1,7 @@
 package io.github.suniumion.godanist.keyboard
 
 import android.content.SharedPreferences
+import io.github.suniumion.godanist.settings.ClipboardRetention
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -101,6 +102,35 @@ class ClipboardHistoryStoreTest {
         store.minTimestampMs = 5_000L
         assertTrue(store.pruneExpired())
         assertEquals(listOf("pinned-before-boot", "unpinned-after-boot"), store.getEntries().map { it.text })
+    }
+
+    @Test
+    fun offRetentionDisablesSyncAndClearUnpinnedIsIdempotent() {
+        var tick = 1000L
+        val prefs = InMemorySharedPreferences()
+        var changeCount = 0
+        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ }).apply {
+            onChanged = { changeCount++ }
+        }
+
+        assertEquals(ClipboardRetention.OFF, ClipboardRetention.fromPref("off"))
+        assertEquals(ClipboardRetention.TWENTY_FOUR_HOURS, ClipboardRetention.fromPref(null))
+
+        store.record("pinned-item")
+        store.togglePin(store.getEntries().first().id)
+        store.record("unpinned-item")
+        changeCount = 0
+
+        store.recordingEnabled = false
+        assertFalse(store.syncFromSystemClipboard())
+
+        store.clearUnpinned()
+        assertEquals(listOf("pinned-item"), store.getEntries().map { it.text })
+        assertEquals(1, changeCount)
+
+        // Calling clearUnpinned again when no unpinned items exist should be a no-op
+        store.clearUnpinned()
+        assertEquals(1, changeCount)
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

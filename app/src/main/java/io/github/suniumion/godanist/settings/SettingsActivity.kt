@@ -286,7 +286,11 @@ class SettingsActivity : AppCompatActivity() {
                     getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
                 ).apply {
                     selected.applyTo(this)
-                    pruneExpired()
+                    if (selected == ClipboardRetention.OFF) {
+                        clearUnpinned()
+                    } else {
+                        pruneExpired()
+                    }
                 }
                 refreshClipboardRetentionSummary()
                 dialog.dismiss()
@@ -296,6 +300,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun clipboardRetentionLabel(retention: ClipboardRetention): String = when (retention) {
+        ClipboardRetention.OFF -> getString(R.string.settings_clipboard_retention_off)
         ClipboardRetention.ONE_HOUR -> getString(R.string.settings_clipboard_retention_1h)
         ClipboardRetention.THREE_HOURS -> getString(R.string.settings_clipboard_retention_3h)
         ClipboardRetention.TWENTY_FOUR_HOURS -> getString(R.string.settings_clipboard_retention_24h)
@@ -306,10 +311,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshClipboardRetentionSummary() {
-        clipboardRetentionSummary.text = getString(
-            R.string.settings_clipboard_retention_summary_format,
-            clipboardRetentionLabel(prefs.clipboardRetention),
-        )
+        clipboardRetentionSummary.text = if (prefs.clipboardRetention == ClipboardRetention.OFF) {
+            getString(R.string.settings_clipboard_retention_off_summary)
+        } else {
+            getString(
+                R.string.settings_clipboard_retention_summary_format,
+                clipboardRetentionLabel(prefs.clipboardRetention),
+            )
+        }
     }
 
     private fun buildDictionarySection(container: LinearLayout) {

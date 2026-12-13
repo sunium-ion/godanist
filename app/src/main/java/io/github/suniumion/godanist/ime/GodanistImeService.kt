@@ -58,6 +58,7 @@ import io.github.suniumion.godanist.keyboard.NumberPadMode
 import io.github.suniumion.godanist.keyboard.QwertyCommand
 import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyMode
+import io.github.suniumion.godanist.settings.ClipboardRetention
 import io.github.suniumion.godanist.keyboard.SymbolCommand
 import io.github.suniumion.godanist.keyboard.SymbolKeyboardView
 import io.github.suniumion.godanist.mozc.GeneralNextWordPredictor
@@ -155,6 +156,8 @@ class GodanistImeService : InputMethodService(),
             getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
         ).apply {
             prefs.clipboardRetention.applyTo(this)
+            val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
+            recordingEnabled = clipboardEnabled
             attachSystemClipboard(this@GodanistImeService)
             onChanged = {
                 mainHandler.post {
@@ -163,7 +166,11 @@ class GodanistImeService : InputMethodService(),
                     }
                 }
             }
-            startObserving()
+            if (clipboardEnabled) {
+                startObserving()
+            } else {
+                clearUnpinned()
+            }
         }
 
         val palette = resolveCurrentPalette()
@@ -646,19 +653,12 @@ class GodanistImeService : InputMethodService(),
         val inflated = arrayOfNulls<View>(suggestions.size)
         var remaining = suggestions.size
         val size = Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        android.util.Log.d("GodanistAutofill", "onInlineSuggestionsResponse count=${suggestions.size}")
         suggestions.forEachIndexed { index, suggestion ->
             try {
                 suggestion.inflate(this, size, mainExecutor) { contentView ->
                     if (gen != inlineResponseGeneration) return@inflate
                     if (contentView != null) {
                         contentView.setZOrderedOnTop(true)
-                        android.util.Log.d(
-                            "GodanistAutofill",
-                            "inflated[$index]: ${contentView.layoutParams?.width}x${contentView.layoutParams?.height}",
-                        )
-                    } else {
-                        android.util.Log.d("GodanistAutofill", "inflated[$index]: null")
                     }
                     inflated[index] = contentView
                     remaining--
@@ -729,7 +729,9 @@ class GodanistImeService : InputMethodService(),
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         applyAllPreferences()
-        if (key == PreferencesRepository.KEY_LEARNING_ENABLED) {
+        if (key == PreferencesRepository.KEY_LEARNING_ENABLED ||
+            key == PreferencesRepository.KEY_CLIPBOARD_RETENTION
+        ) {
             syncIncognitoState()
         } else if (key == PreferencesRepository.KEY_LEARNING_CLEARED_AT) {
             if (::englishPredictor.isInitialized) {
@@ -1450,8 +1452,18 @@ class GodanistImeService : InputMethodService(),
         symbolView.setKeyboardFont(font)
         symbolView.showKeyBorders = prefs.showKeyBorders
 
+        val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
         prefs.clipboardRetention.applyTo(clipboardStore)
-        clipboardStore.pruneExpired()
+        if (clipboardEnabled) {
+            clipboardStore.recordingEnabled = !isTemporaryIncognito && !isIncognitoEditor(currentInputEditorInfo)
+            clipboardStore.pruneExpired()
+            clipboardStore.startObserving()
+        } else {
+            clipboardStore.recordingEnabled = false
+            clipboardStore.stopObserving()
+            clipboardStore.clearUnpinned()
+        }
+        clipboardView.historyRecordingEnabled = clipboardEnabled
         clipboardView.setPalette(palette)
         clipboardView.setKeyboardFont(font)
         clipboardView.showKeyBorders = prefs.showKeyBorders
@@ -1622,7 +1634,7 @@ class GodanistImeService : InputMethodService(),
             symbolView.recordHistory = !effectiveLearningOff
         }
         if (::clipboardStore.isInitialized) {
-            clipboardStore.recordingEnabled = !editorOrTempIncognito
+            clipboardStore.recordingEnabled = prefs.clipboardRetention != ClipboardRetention.OFF && !editorOrTempIncognito
         }
     }
 

@@ -59,6 +59,7 @@ enum class KeyboardFont(val prefValue: String) {
 }
 
 enum class ClipboardRetention(val prefValue: String, val durationMs: Long?) {
+    OFF("off", null),
     ONE_HOUR("1h", 60L * 60L * 1000L),
     THREE_HOURS("3h", 3L * 60L * 60L * 1000L),
     TWENTY_FOUR_HOURS("24h", 24L * 60L * 60L * 1000L),

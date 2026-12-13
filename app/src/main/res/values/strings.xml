@@ -35,6 +35,8 @@
     <string name="settings_otp_permission_granted">許可済み（通知から認証コードを自動抽出します）</string>
     <string name="settings_otp_permission_missing">未許可（タップして端末の通知アクセス設定を開く）</string>
     <string name="settings_clipboard_retention_title">クリップボードの保存期間</string>
+    <string name="settings_clipboard_retention_off">オフ（保存しない）</string>
+    <string name="settings_clipboard_retention_off_summary">オフ（履歴を自動保存しません）</string>
     <string name="settings_clipboard_retention_1h">1時間</string>
     <string name="settings_clipboard_retention_3h">3時間</string>
     <string name="settings_clipboard_retention_24h">24時間</string>

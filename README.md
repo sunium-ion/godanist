@@ -1,18 +1,78 @@
 # Godanist
 
-An offline-first Japanese & English Android keyboard built around the **Godan (五段)** layout and powered natively by **Google Mozc** (`libmozc.so`) + **SudachiDict**.
+GODAN 配列を中心とした、Android 向けの完全オフライン日本語・英語入力キーボード（IME）です。
+*A fully offline Japanese & English IME for Android featuring GODAN layouts, powered by Mozc + SudachiDict.*
 
-## Features
-- **Godan+ & Godan (Original)** layouts with Gboard-inspired tactile light/dark styling
-- **QWERTY** (English & Japanese Romaji) + 2-page Symbol/Number layer
-- **Native Mozc Engine** (`libmozc.so`): real-time conversion, 1st-character consonant prediction, multi-phrase prediction, Zero-Query Next-Word Prediction, and N-gram user history learning
-- **100% Offline**: no `INTERNET` permission requested
+---
 
-## Building Mozc Native Artifacts (WSL2 / Linux)
+## 主な特徴
+
+### 多彩なキーボード配列
+- **日本語**:
+  - **GODAN+（拡張）** / **GODAN（オリジナル）**
+  - **12キーフリック**（フリックガイド対応）
+  - **ローマ字（QWERTY）**
+- **英語**:
+  - **QWERTY**（数字行表示切替、下フリック大文字入力対応）
+  - **12キーフリック**
+- **共通補助レイヤー**: テンキー、記号・絵文字（履歴対応）、クリップボード履歴
+
+### 高精度な日本語変換と辞書機能
+- **Mozc + SudachiDict** によるネイティブ日本語変換・次単語予測
+- 複数ユーザー辞書対応（単語の登録・編集、TSV インポート / エクスポート）
+- 英単語予測と学習履歴管理
+
+### 入力補助・プライバシー保護
+- **完全オフライン設計**: `INTERNET` 権限なし、`android:allowBackup="false"`
+- **クリップボード履歴**: ピン留め、保存期間設定（オフ／1時間／3時間／24時間／3日／7日／再起動まで／無期限）、Android 13+ 機密クリップ（`EXTRA_IS_SENSITIVE`）除外
+- **認証コード（OTP）候補表示**: 任意の通知アクセス許可により、通知内のワンタイムコードをメモリ上に一時抽出して候補表示
+- **インライン自動入力対応**: Android 11+ パスワードマネージャーのインライン候補表示に対応
+- **シークレットモード**: ツールバーからワンタップで一時的に学習・履歴記録を停止（パスワード欄は自動保護）
+
+### 操作性とカスタマイズ
+- **等比率縮小の片手モード**: 左右切替、拡大率調整（75%〜92%）、空きスペースへの操作パネル配置
+- **テーマとフォント**: Material You（ダイナミックカラー）／システム設定／ライト／ダーク、フォント切替（Godanist デフォルト / システム標準）
+- **ライブプレビュー付き設定画面**: 試し打ち欄とリアルタイムプレビューを見ながら配列・テーマ・フォント・キー枠表示・高さ・フリック感度を調整可能
+
+---
+
+## プライバシーポリシー
+
+データの取り扱いと権限の詳細は [PRIVACY_POLICY.md](PRIVACY_POLICY.md) をご覧ください。
+
+---
+
+## 動作環境
+
+- **OS**: Android 8.0（API 26）以上
+- **対応 ABI**: `arm64-v8a`, `x86_64`
+
+---
+
+## ビルド方法
+
+### 1. Mozc ネイティブライブラリと辞書のビルド（初回のみ）
+
 ```bash
 bash tools/mozc/build_mozc_android.sh
 ```
 
-## License
-- App source code: [MIT License](LICENSE) © 2026 sunium_ion
-- Third-party notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+### 2. Android アプリのビルドとテスト
+
+```bash
+# ユニットテスト
+./gradlew :godan_keyboard:testDebugUnitTest :app:testDebugUnitTest
+
+# Debug APK
+./gradlew assembleDebug
+
+# Release APK (R8 / ProGuard 有効)
+./gradlew assembleRelease
+```
+
+---
+
+## ライセンスとサードパーティ表記
+
+- 本リポジトリのコードは [MIT License](LICENSE) のもとで公開されています。
+- 組み込みのオープンソースコンポーネント（Mozc、SudachiDict、Protocol Buffers、AndroidX 等）については [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) をご参照ください。

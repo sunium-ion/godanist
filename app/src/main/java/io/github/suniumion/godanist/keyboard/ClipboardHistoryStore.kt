@@ -178,8 +178,9 @@ class ClipboardHistoryStore(
     }
 
     fun clearUnpinned() {
-        val updated = getEntries().filter { it.pinned }
-        saveEntries(updated)
+        val current = getEntries()
+        if (current.none { !it.pinned }) return
+        saveEntries(current.filter { it.pinned })
         onChanged()
     }
 

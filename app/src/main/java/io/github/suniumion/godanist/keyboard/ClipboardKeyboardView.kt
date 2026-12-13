@@ -46,6 +46,13 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             adapter.notifyDataSetChanged()
         }
 
+    var historyRecordingEnabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            refresh()
+        }
+
     var onPasteText: (String) -> Unit = {}
     var onBack: () -> Unit = {}
     var onBackspace: () -> Unit = {}
@@ -231,6 +238,11 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         val hasUnpinned = entries.any { !it.pinned }
         clearButton.isEnabled = hasUnpinned
         clearButton.alpha = if (hasUnpinned) 1f else 0.4f
+        emptyView.text = if (historyRecordingEnabled) {
+            "コピーしたテキストがここに表示されます"
+        } else {
+            "クリップボード履歴はオフになっています（設定から変更できます）"
+        }
         emptyView.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
         recyclerView.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
         adapter.notifyDataSetChanged()
