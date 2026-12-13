@@ -172,9 +172,9 @@ object GodanDefaultLayout {
             col = 3,
             role = GodanKeyRole.CONSONANT,
             center = code("m", "M", "Ｍ"),
-            left = literal("〜"),
+            left = literal("！"),
             up = literal("？"),
-            right = literal("！"),
+            right = literal("ー"),
             down = literal("６", "6", "６"),
         ),
         GodanKeySpec(
@@ -226,7 +226,7 @@ object GodanDefaultLayout {
             role = GodanKeyRole.CONSONANT,
             center = code("y", "Y", "Ｙ"),
             left = literal("（"),
-            up = literal("…"),
+            up = literal("〜"),
             right = literal("）"),
             down = literal("９", "9", "９"),
         ),
@@ -266,7 +266,7 @@ object GodanDefaultLayout {
             center = code("n", "N", "Ｎ"),
             left = literal("："),
             up = code("\\", "ん", "ん"),
-            right = literal("ー"),
+            right = literal("・"),
             down = literal("０", "0", "０"),
         ),
         GodanKeySpec(
@@ -277,7 +277,7 @@ object GodanDefaultLayout {
             center = code("r", "R", "Ｒ"),
             left = literal("。"),
             up = code("ry", "RY", "ＲＹ"),
-            right = literal("・"),
+            right = literal("…"),
             down = literal("、"),
         ),
         GodanKeySpec(
