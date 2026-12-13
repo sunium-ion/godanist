@@ -436,8 +436,8 @@ class UserDictionaryActivity : AppCompatActivity() {
             isSingleLine = true
         }
 
-        box.addView(readingEt)
         box.addView(wordEt)
+        box.addView(readingEt)
         box.addView(posLabel)
         box.addView(posSpinner)
         box.addView(commentEt)
