@@ -2,6 +2,7 @@ package io.github.suniumion.godanist.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -16,8 +17,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.suniumion.godanist.R
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.suniumion.godanist.theme.EnterAction
@@ -363,7 +366,7 @@ class ClipboardKeyboardView @JvmOverloads constructor(
         inner class CardHolder(
             val container: LinearLayout,
             val textView: TextView,
-            val pinButton: TextView,
+            val pinButton: ImageView,
             val deleteButton: TextView,
         ) : RecyclerView.ViewHolder(container)
 
@@ -385,16 +388,18 @@ class ClipboardKeyboardView @JvmOverloads constructor(
                 orientation = HORIZONTAL
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
             }
-            val pinBtn = TextView(parent.context).apply {
-                text = "📌"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                gravity = Gravity.CENTER
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+            val pinBtn = ImageView(parent.context).apply {
+                setImageResource(R.drawable.ic_push_pin_24)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                contentDescription = "ピン留め"
+                setPadding(dp(5), dp(3), dp(5), dp(3))
+                layoutParams = LayoutParams(dp(26), dp(24))
                 isClickable = true
                 isFocusable = true
             }
             val delBtn = TextView(parent.context).apply {
                 text = "✕"
+                contentDescription = "削除"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 gravity = Gravity.CENTER
                 setPadding(dp(6), dp(2), dp(6), dp(2))
@@ -424,7 +429,10 @@ class ClipboardKeyboardView @JvmOverloads constructor(
             holder.textView.setTextColor(palette.text)
             holder.textView.typeface = customTypeface ?: Typeface.DEFAULT
 
-            holder.pinButton.alpha = if (entry.pinned) 1f else 0.35f
+            holder.pinButton.imageTintList = ColorStateList.valueOf(
+                if (entry.pinned) palette.accent else palette.subText,
+            )
+            holder.pinButton.alpha = if (entry.pinned) 1f else 0.55f
             holder.deleteButton.setTextColor(palette.subText)
 
             val strokeColor = if (entry.pinned) palette.accent else 0
