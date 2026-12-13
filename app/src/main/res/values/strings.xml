@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Godanist</string>
     <string name="ime_name">Godanist</string>
-    <string name="subtype_japanese">日本語 (Godan)</string>
+    <string name="subtype_japanese">日本語 (GODAN)</string>
     <string name="subtype_english">英語 (QWERTY)</string>
 
     <string name="settings_title">Godanist</string>
@@ -23,22 +23,22 @@
     <string name="settings_preview_tab_jp">日本語</string>
     <string name="settings_preview_tab_en">英語</string>
     <string name="settings_jp_keyboard_title">日本語キーボード</string>
-    <string name="settings_jp_godan">Godan</string>
+    <string name="settings_jp_godan">GODAN</string>
     <string name="settings_jp_flick">12キーフリック</string>
     <string name="settings_jp_romaji">日本語ローマ字 (QWERTY)</string>
     <string name="settings_en_keyboard_title">英語キーボード</string>
     <string name="settings_en_qwerty">英語 (QWERTY)</string>
     <string name="settings_en_flick">英語 12キーフリック</string>
-    <string name="settings_godan_variant_title">Godan 配列タイプ</string>
-    <string name="settings_godan_variant_plus">Godan+（拡張・拗音ショートカット）</string>
-    <string name="settings_godan_variant_original">Godan（オリジナル）</string>
+    <string name="settings_godan_variant_title">GODAN 配列タイプ</string>
+    <string name="settings_godan_variant_plus">GODAN+（拡張・拗音ショートカット）</string>
+    <string name="settings_godan_variant_original">GODAN（オリジナル）</string>
     <string name="settings_otp_service_label">Godanist 認証コード読み取り</string>
     <string name="settings_otp_autofill_title">通知から認証コード(OTP)を候補表示</string>
     <string name="settings_otp_permission_title">通知へのアクセス許可</string>
     <string name="settings_otp_permission_granted">許可済み（通知から認証コードを自動抽出します）</string>
     <string name="settings_otp_permission_missing">未許可（タップして端末の通知アクセス設定を開く）</string>
     <string name="settings_selected_badge">選択中</string>
-    <string name="settings_try_typing_hint">ここで試し打ち（Godan / QWERTY）…</string>
+    <string name="settings_try_typing_hint">ここで試し打ち（GODAN / QWERTY）…</string>
 
     <string name="settings_section_preferences">設定</string>
     <string name="settings_theme_title">テーマ</string>
@@ -53,7 +53,7 @@
     <string name="settings_vibration_title">キー操作バイブレーション</string>
     <string name="settings_popup_title">キーポップアップ表示</string>
     <string name="settings_key_borders_title">キーの枠を表示（オフでフラット表示）</string>
-    <string name="settings_flick_guide_title">Godan フリックガイド表示</string>
+    <string name="settings_flick_guide_title">GODAN フリックガイド表示</string>
     <string name="settings_number_row_title">QWERTY 数字行を表示</string>
     <string name="settings_half_space_title">日本語入力時も半角スペースを使う</string>
     <string name="settings_two_row_candidates_title">変換候補を2行で表示</string>

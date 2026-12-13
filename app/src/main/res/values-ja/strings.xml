@@ -30,7 +30,7 @@
     <string name="settings_en_qwerty">英語 (QWERTY)</string>
     <string name="settings_en_flick">英語 12キーフリック</string>
     <string name="settings_godan_variant_title">Godan 配列タイプ</string>
-    <string name="settings_godan_variant_plus">Godan+（拡張・拗音ショートカット）</string>
+    <string name="settings_godan_variant_plus">Godan+</string>
     <string name="settings_godan_variant_original">Godan（オリジナル）</string>
     <string name="settings_otp_service_label">Godanist 認証コード読み取り</string>
     <string name="settings_otp_autofill_title">通知から認証コード(OTP)を候補表示</string>
@@ -42,7 +42,7 @@
 
     <string name="settings_section_preferences">設定</string>
     <string name="settings_theme_title">テーマ</string>
-    <string name="settings_theme_dynamic">Material You（壁紙連動）</string>
+    <string name="settings_theme_dynamic">Material You</string>
     <string name="settings_theme_system">システム設定に従う</string>
     <string name="settings_theme_light">ライト</string>
     <string name="settings_theme_dark">ダーク</string>
