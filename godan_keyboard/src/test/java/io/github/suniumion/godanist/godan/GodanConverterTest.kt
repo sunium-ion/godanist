@@ -216,12 +216,17 @@ class GodanConverterTest {
         assertEquals(GodanSlotAction.Code("f"), originalById.getValue("r0_c3_h").up?.action)
         assertEquals(null, originalById.getValue("r1_c2_s").left)
         assertEquals(GodanSlotAction.Code("j"), originalById.getValue("r1_c2_s").up?.action)
+        assertEquals(GodanSlotAction.Literal("／"), originalById.getValue("r1_c3_m").left?.action)
         assertEquals(GodanSlotAction.Code("l"), originalById.getValue("r1_c3_m").up?.action)
+        assertEquals(GodanSlotAction.Literal("ー"), originalById.getValue("r1_c3_m").right?.action)
         assertEquals(null, originalById.getValue("r2_c2_t").left)
         assertEquals(GodanSlotAction.Code("c"), originalById.getValue("r2_c2_t").up?.action)
         assertEquals(GodanSlotAction.Code("x"), originalById.getValue("r2_c3_y").up?.action)
-        assertEquals(null, originalById.getValue("r3_c2_n").left)
+        assertEquals(GodanSlotAction.Literal("："), originalById.getValue("r3_c2_n").left?.action)
+        assertEquals(GodanSlotAction.Literal("・"), originalById.getValue("r3_c2_n").right?.action)
+        assertEquals(GodanSlotAction.Literal("「"), originalById.getValue("r4_c3_w").left?.action)
         assertEquals(GodanSlotAction.Code("v"), originalById.getValue("r4_c3_w").up?.action)
+        assertEquals(GodanSlotAction.Literal("」"), originalById.getValue("r4_c3_w").right?.action)
 
         assertEquals("!?#", originalById.getValue("r2_c0_sym").center.label)
         for (style in listOf(GodanLayoutStyle.PLUS, GodanLayoutStyle.ORIGINAL)) {

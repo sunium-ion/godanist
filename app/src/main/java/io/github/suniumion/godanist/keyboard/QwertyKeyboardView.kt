@@ -614,11 +614,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
             } else if (upFlickDigitFired && dy > -dp(10f)) {
                 upFlickDigitFired = false
-                popupLabel.text = if (shiftState != ShiftState.OFF) {
-                    charKey.upper.toString()
-                } else {
-                    kv.spec.label
-                }
+                popupLabel.text = keyDisplayLabel(kv.spec)
             }
         }
         if (mode == QwertyMode.ENGLISH && charKey.lower != charKey.upper) {
@@ -632,11 +628,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 }
             } else if (downFlickUpperFired && dy < dp(10f)) {
                 downFlickUpperFired = false
-                popupLabel.text = if (shiftState != ShiftState.OFF) {
-                    charKey.upper.toString()
-                } else {
-                    kv.spec.label
-                }
+                popupLabel.text = keyDisplayLabel(kv.spec)
             }
         }
     }
@@ -785,15 +777,22 @@ class QwertyKeyboardView @JvmOverloads constructor(
         dismissPopup()
     }
 
+    private fun keyDisplayLabel(spec: KeySpec): String {
+        val action = spec.action
+        if (action is KeyAction.CharKey) {
+            if (shiftState != ShiftState.OFF ||
+                (mode == QwertyMode.ROMAJI_JAPANESE && action.lower != action.upper)
+            ) {
+                return action.upper.toString()
+            }
+        }
+        return spec.label
+    }
+
     private fun showKeyPopup(kv: QwertyKeyView) {
         if (!showPopup || !kv.isAttachedToWindow || !isAttachedToWindow) return
-        val action = kv.spec.action as? KeyAction.CharKey ?: return
-        val label = if (shiftState != ShiftState.OFF) {
-            action.upper.toString()
-        } else {
-            kv.spec.label
-        }
-        popupLabel.text = label
+        if (kv.spec.action !is KeyAction.CharKey) return
+        popupLabel.text = keyDisplayLabel(kv.spec)
         val pw = maxOf(kv.width, dp(44f).toInt())
         val ph = dp(48f).toInt()
         kv.getLocationInWindow(anchorLocation)
@@ -1087,10 +1086,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                     mode == QwertyMode.ROMAJI_JAPANESE -> "日本語"
                     else -> "English"
                 }
-                spec.action is KeyAction.CharKey && shiftState != ShiftState.OFF -> {
-                    spec.action.upper.toString()
-                }
-                else -> spec.label
+                else -> keyDisplayLabel(spec)
             }
 
             textPaint.typeface = customTypeface ?: Typeface.SANS_SERIF

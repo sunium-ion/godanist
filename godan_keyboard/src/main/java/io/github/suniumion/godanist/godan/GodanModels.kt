@@ -375,9 +375,9 @@ object GodanDefaultLayout {
         "r1_c3_m" to {
             it.copy(
                 center = code("m", "M", "Ｍ"),
-                left = literal("「"),
+                left = literal("／"),
                 up = code("l", "L", "Ｌ"),
-                right = literal("」"),
+                right = literal("ー"),
                 down = literal("６", "6", "６"),
             )
         },
@@ -420,9 +420,9 @@ object GodanDefaultLayout {
         "r3_c2_n" to {
             it.copy(
                 center = code("n", "N", "Ｎ"),
-                left = null,
+                left = literal("："),
                 up = code("\\", "ん", "ん"),
-                right = literal("ー"),
+                right = literal("・"),
                 down = literal("０", "0", "０"),
             )
         },
@@ -447,9 +447,9 @@ object GodanDefaultLayout {
         "r4_c3_w" to {
             it.copy(
                 center = code("w", "W", "Ｗ"),
-                left = literal("／"),
+                left = literal("「"),
                 up = code("v", "V", "Ｖ"),
-                right = literal("・"),
+                right = literal("」"),
                 down = null,
             )
         },
