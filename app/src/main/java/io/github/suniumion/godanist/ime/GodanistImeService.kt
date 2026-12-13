@@ -257,7 +257,13 @@ class GodanistImeService : InputMethodService(),
 
         godanView = GodanKeyboardView(this).apply {
             onCode = { code ->
-                mozc.sendGodanCode(code, precedingTextIfStartingComposition())
+                when (code) {
+                    "*" -> applyKanaModifier(0)
+                    "\"" -> applyKanaModifier(1)
+                    "'" -> applyKanaModifier(2)
+                    "`" -> applyKanaModifier(3)
+                    else -> mozc.sendGodanCode(code, precedingTextIfStartingComposition())
+                }
             }
             onLiteral = { literal ->
                 mozc.sendLiteralInJapaneseMode(literal, precedingTextIfStartingComposition())

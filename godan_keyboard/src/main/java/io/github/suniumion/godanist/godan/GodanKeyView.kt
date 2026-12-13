@@ -142,6 +142,9 @@ internal class GodanKeyView(
 
     private fun resolveContentDescription(): String {
         val currentSpec = spec
+        if (currentSpec.role == GodanKeyRole.MODIFIER) {
+            return context.getString(R.string.godan_globe_mod)
+        }
         val resId = when (val action = currentSpec.center.action) {
             is GodanSlotAction.Command -> when (action.command) {
                 GodanCommand.UNDO -> R.string.godan_undo
@@ -184,14 +187,14 @@ internal class GodanKeyView(
         val effectiveFill = if (isKeyPressed) {
             when {
                 isEnter -> enterPressedColor
-                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION -> functionPressedColor
+                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION || spec.role == GodanKeyRole.MODIFIER -> functionPressedColor
                 spec.role == GodanKeyRole.VOWEL -> ColorUtils.blendARGB(vowelSurfaceColor, accentColor, 0.16f)
                 else -> keyPressedColor
             }
         } else {
             when {
                 isEnter -> enterSurfaceColor
-                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION -> functionSurfaceColor
+                isGlobeIdle || spec.role == GodanKeyRole.FUNCTION || spec.role == GodanKeyRole.MODIFIER -> functionSurfaceColor
                 spec.role == GodanKeyRole.VOWEL -> vowelSurfaceColor
                 else -> keySurfaceColor
             }
@@ -211,7 +214,7 @@ internal class GodanKeyView(
 
         val ink = when {
             isEnter -> enterInkColor
-            isGlobeIdle || spec.role == GodanKeyRole.FUNCTION -> functionInkColor
+            isGlobeIdle || spec.role == GodanKeyRole.FUNCTION || spec.role == GodanKeyRole.MODIFIER -> functionInkColor
             else -> keyInkColor
         }
 
@@ -306,10 +309,12 @@ internal class GodanKeyView(
         centerPaint.textSize = when {
             cmd == GodanCommand.SPACE -> sp(15f)
             cmd == GodanCommand.SYMBOL_LAYER -> sp(15.5f)
+            spec.role == GodanKeyRole.MODIFIER -> sp(14f)
             else -> (minDim * scale).coerceIn(sp(14f), maxSp)
         }
         centerPaint.color = if (isKeyPressed && activeDirection == GodanDirection.CENTER &&
-            spec.role != GodanKeyRole.FUNCTION
+            spec.role != GodanKeyRole.FUNCTION &&
+            spec.role != GodanKeyRole.MODIFIER
         ) {
             accentColor
         } else {

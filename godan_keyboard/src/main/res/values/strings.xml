@@ -7,5 +7,5 @@
     <string name="godan_mode_switch">かな・英字切替</string>
     <string name="godan_space">空白・変換</string>
     <string name="godan_enter">改行・確定</string>
-    <string name="godan_globe_mod">キーボード切替・濁点小文字</string>
+    <string name="godan_globe_mod">濁点・半濁点・小文字</string>
 </resources>

@@ -135,9 +135,9 @@ class GodanConverterTest {
         assertEquals(GodanSlotAction.Literal("・"), r3c2.right?.action)
 
         val r4c2 = keys.first { it.row == 4 && it.col == 2 }
-        assertNull(r4c2.left)
-        assertNull(r4c2.up)
-        assertNull(r4c2.right)
+        assertEquals(GodanSlotAction.Code("\""), r4c2.left?.action)
+        assertEquals(GodanSlotAction.Code("'"), r4c2.up?.action)
+        assertEquals(GodanSlotAction.Code("`"), r4c2.right?.action)
         assertNull(r4c2.down)
 
         val r4c3 = keys.first { it.row == 4 && it.col == 3 }
@@ -224,9 +224,15 @@ class GodanConverterTest {
         assertEquals(GodanSlotAction.Code("v"), originalById.getValue("r4_c3_w").up?.action)
 
         assertEquals("!?#", originalById.getValue("r2_c0_sym").center.label)
-        assertEquals(GodanSlotAction.Code("\""), originalById.getValue("r4_c2_globe_mod").left?.action)
-        assertEquals(GodanSlotAction.Code("'"), originalById.getValue("r4_c2_globe_mod").up?.action)
-        assertEquals(GodanSlotAction.Code("`"), originalById.getValue("r4_c2_globe_mod").right?.action)
+        for (style in listOf(GodanLayoutStyle.PLUS, GodanLayoutStyle.ORIGINAL)) {
+            val modKey = GodanDefaultLayout.keysFor(style).first { it.id == "r4_c2_globe_mod" }
+            assertEquals(false, modKey.isDynamicGlobeMod)
+            assertEquals("゛゜小", modKey.center.label)
+            assertEquals(GodanSlotAction.Code("*"), modKey.center.action)
+            assertEquals(GodanSlotAction.Code("\""), modKey.left?.action)
+            assertEquals(GodanSlotAction.Code("'"), modKey.up?.action)
+            assertEquals(GodanSlotAction.Code("`"), modKey.right?.action)
+        }
 
         for (style in listOf(GodanLayoutStyle.PLUS, GodanLayoutStyle.ORIGINAL)) {
             val digits = GodanDefaultLayout.keysFor(style)

@@ -306,12 +306,12 @@ object GodanDefaultLayout {
             row = 4,
             col = 2,
             role = GodanKeyRole.MODIFIER,
-            center = GodanSlot(GodanSlotAction.DynamicGlobeOrModifier, "🌐/゛゜", "゛゜"),
-            left = null,
-            up = null,
-            right = null,
+            center = code("*", "゛゜小", "゛゜小"),
+            left = code("\"", "", "゛"),
+            up = code("'", "", "゜"),
+            right = code("`", "", "小"),
             down = null,
-            isDynamicGlobeMod = true,
+            isDynamicGlobeMod = false,
         ),
         GodanKeySpec(
             id = "r4_c3_w",
@@ -442,16 +442,6 @@ object GodanDefaultLayout {
                 up = code("~", "", "おん"),
                 right = code("|", "", "ょ"),
                 down = null,
-            )
-        },
-        "r4_c2_globe_mod" to {
-            it.copy(
-                center = GodanSlot(GodanSlotAction.DynamicGlobeOrModifier, "🌐/゛゜", "゛゜"),
-                left = code("\"", "゛", "゛"),
-                up = code("'", "゜", "゜"),
-                right = code("`", "小", "小"),
-                down = null,
-                isDynamicGlobeMod = true,
             )
         },
         "r4_c3_w" to {
