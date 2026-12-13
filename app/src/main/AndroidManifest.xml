@@ -42,11 +42,6 @@
             android:label="@string/user_dict_title" />
 
         <activity
-            android:name="io.github.suniumion.godanist.settings.KeyboardLayoutPickerActivity"
-            android:exported="false"
-            android:label="@string/settings_jp_keyboard_title" />
-
-        <activity
             android:name="io.github.suniumion.godanist.settings.KeyboardAppearanceActivity"
             android:exported="false"
             android:label="@string/settings_appearance_page_title" />

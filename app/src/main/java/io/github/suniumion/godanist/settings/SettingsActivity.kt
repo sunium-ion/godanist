@@ -52,9 +52,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupSummary: TextView
     private lateinit var setupButton: MaterialButton
 
-    private lateinit var jpKeyboardSummary: TextView
-    private lateinit var enKeyboardSummary: TextView
-    private lateinit var appearanceSummary: TextView
+    private lateinit var keyboardAppearanceSummary: TextView
     private lateinit var otpPermissionSummary: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,8 +99,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         buildSetupCard(list)
-        buildLanguageSection(list)
-        buildThemeAndAppearanceSection(list)
+        buildKeyboardAndAppearanceSection(list)
         buildOperationSection(list)
         buildAssistSection(list)
         buildDictionarySection(list)
@@ -170,34 +167,17 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun buildLanguageSection(container: LinearLayout) {
+    private fun buildKeyboardAndAppearanceSection(container: LinearLayout) {
         SettingsUi.addSectionHeader(container, getString(R.string.settings_section_languages))
 
-        val (_, jpSum) = SettingsUi.addActionRow(
+        val (_, summaryView) = SettingsUi.addActionRow(
             container,
-            title = getString(R.string.settings_jp_keyboard_title),
+            title = getString(R.string.settings_appearance_page_title),
             summary = "",
         ) {
-            startActivity(
-                Intent(this, KeyboardLayoutPickerActivity::class.java).apply {
-                    putExtra(KeyboardLayoutPickerActivity.EXTRA_KIND, KeyboardLayoutPickerActivity.KIND_JAPANESE)
-                },
-            )
+            startActivity(Intent(this, KeyboardAppearanceActivity::class.java))
         }
-        jpKeyboardSummary = jpSum
-
-        val (_, enSum) = SettingsUi.addActionRow(
-            container,
-            title = getString(R.string.settings_en_keyboard_title),
-            summary = "",
-        ) {
-            startActivity(
-                Intent(this, KeyboardLayoutPickerActivity::class.java).apply {
-                    putExtra(KeyboardLayoutPickerActivity.EXTRA_KIND, KeyboardLayoutPickerActivity.KIND_ENGLISH)
-                },
-            )
-        }
-        enKeyboardSummary = enSum
+        keyboardAppearanceSummary = summaryView
 
         val tryInputLayout = TextInputLayout(
             this,
@@ -220,19 +200,6 @@ class SettingsActivity : AppCompatActivity() {
                 setMargins(m, SettingsUi.dp(this@SettingsActivity, 10), m, SettingsUi.dp(this@SettingsActivity, 4))
             },
         )
-    }
-
-    private fun buildThemeAndAppearanceSection(container: LinearLayout) {
-        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_theme))
-
-        val (_, appSum) = SettingsUi.addActionRow(
-            container,
-            title = getString(R.string.settings_appearance_page_title),
-            summary = "",
-        ) {
-            startActivity(Intent(this, KeyboardAppearanceActivity::class.java))
-        }
-        appearanceSummary = appSum
     }
 
     private fun buildOperationSection(container: LinearLayout) {
@@ -392,12 +359,12 @@ class SettingsActivity : AppCompatActivity() {
             setupButton.isVisible = false
         }
 
-        jpKeyboardSummary.text = when (prefs.japaneseKeyboard) {
+        val jpLabel = when (prefs.japaneseKeyboard) {
             JapaneseKeyboardMode.GODAN -> getString(R.string.settings_jp_godan)
             JapaneseKeyboardMode.JAPANESE_FLICK -> getString(R.string.settings_jp_flick)
             JapaneseKeyboardMode.ROMAJI_QWERTY -> getString(R.string.settings_jp_romaji)
         }
-        enKeyboardSummary.text = when (prefs.englishKeyboard) {
+        val enLabel = when (prefs.englishKeyboard) {
             EnglishKeyboardMode.QWERTY -> getString(R.string.settings_en_qwerty)
             EnglishKeyboardMode.FLICK_12KEY -> getString(R.string.settings_en_flick)
         }
@@ -411,7 +378,7 @@ class SettingsActivity : AppCompatActivity() {
             KeyboardFont.SYSTEM -> getString(R.string.settings_font_system)
             KeyboardFont.INTER -> getString(R.string.settings_font_inter)
         }
-        appearanceSummary.text = "$themeLabel ・ $fontLabel ・ ${prefs.keyboardHeightScale}%"
+        keyboardAppearanceSummary.text = "$jpLabel / $enLabel ・ $themeLabel ・ $fontLabel"
         otpPermissionSummary.text = getString(
             if (OtpNotificationListenerService.isNotificationAccessEnabled(this)) {
                 R.string.settings_otp_permission_granted

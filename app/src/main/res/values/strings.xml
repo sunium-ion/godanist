@@ -13,12 +13,13 @@
     <string name="settings_setup_select_button">キーボードを切り替え</string>
     <string name="settings_setup_ready">Godanist は有効で入力可能です</string>
 
-    <string name="settings_section_languages">配列・キーボード</string>
+    <string name="settings_section_languages">キーボード・外観</string>
     <string name="settings_section_theme">テーマ・外観</string>
     <string name="settings_section_appearance">外観・表示</string>
     <string name="settings_section_operation">操作・入力</string>
     <string name="settings_section_assist">入力補助（OTP・通知）</string>
-    <string name="settings_appearance_page_title">テーマ・フォント・見た目</string>
+    <string name="settings_section_keyboard_options">選択中キーボードの設定</string>
+    <string name="settings_appearance_page_title">配列・テーマ・外観</string>
     <string name="settings_preview_tab_jp">日本語</string>
     <string name="settings_preview_tab_en">英語</string>
     <string name="settings_jp_keyboard_title">日本語キーボード</string>

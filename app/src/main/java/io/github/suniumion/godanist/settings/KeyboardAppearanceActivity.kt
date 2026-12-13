@@ -22,11 +22,17 @@ import android.widget.TextView
 import androidx.appcompat.R as AppCompatR
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.godan.GodanKeyboardView
+import io.github.suniumion.godanist.godan.GodanLayoutStyle
 import io.github.suniumion.godanist.keyboard.FlickKeyboardMode
 import io.github.suniumion.godanist.keyboard.FlickKeyboardView
 import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
@@ -41,16 +47,20 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
 
     private lateinit var tabJp: TextView
     private lateinit var tabEn: TextView
-    private lateinit var previewContainer: ScaledPreviewContainer
+    private lateinit var carouselView: RecyclerView
+    private lateinit var carouselAdapter: PreviewCarouselAdapter
+
+    private var godanVariantRow: View? = null
+    private var godanVariantSummary: TextView? = null
+    private var numberRowSwitch: SwitchCompat? = null
+    private var flickGuideSwitch: SwitchCompat? = null
+    private var bordersSwitch: SwitchCompat? = null
+    private var twoRowSwitch: SwitchCompat? = null
 
     private val themeCards = mutableMapOf<ThemeMode, MaterialCardView>()
     private val themeLabels = mutableMapOf<ThemeMode, TextView>()
     private val fontCards = mutableMapOf<KeyboardFont, MaterialCardView>()
     private val fontLabels = mutableMapOf<KeyboardFont, TextView>()
-
-    private var bordersSwitch: SwitchCompat? = null
-    private var flickGuideSwitch: SwitchCompat? = null
-    private var twoRowSwitch: SwitchCompat? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,16 +79,11 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
         }
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Fixed top live preview header
+        // Fixed top live preview header with JP/EN tabs + horizontal layout carousel
         val previewHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(
-                SettingsUi.dp(this@KeyboardAppearanceActivity, 16),
-                SettingsUi.dp(this@KeyboardAppearanceActivity, 4),
-                SettingsUi.dp(this@KeyboardAppearanceActivity, 16),
-                SettingsUi.dp(this@KeyboardAppearanceActivity, 12),
-            )
+            setPadding(0, SettingsUi.dp(this@KeyboardAppearanceActivity, 4), 0, SettingsUi.dp(this@KeyboardAppearanceActivity, 10))
         }
 
         val tabRow = LinearLayout(this).apply {
@@ -87,42 +92,51 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = SettingsUi.dp(this@KeyboardAppearanceActivity, 10) }
+            ).apply { bottomMargin = SettingsUi.dp(this@KeyboardAppearanceActivity, 8) }
         }
         tabJp = createTabChip(getString(R.string.settings_preview_tab_jp)) {
             if (!previewIsJapanese) {
                 previewIsJapanese = true
                 refreshPreviewTabs()
-                rebuildPreview()
+                reloadCarouselOptions(scrollToSelected = true)
+                refreshPerKeyboardOptions()
             }
         }
         tabEn = createTabChip(getString(R.string.settings_preview_tab_en)) {
             if (previewIsJapanese) {
                 previewIsJapanese = false
                 refreshPreviewTabs()
-                rebuildPreview()
+                reloadCarouselOptions(scrollToSelected = true)
+                refreshPerKeyboardOptions()
             }
         }
         tabRow.addView(tabJp)
         tabRow.addView(tabEn)
         previewHeader.addView(tabRow)
 
-        val fullW = resources.displayMetrics.widthPixels
-        val previewWidthPx = (fullW * 0.80f).toInt()
-        previewContainer = ScaledPreviewContainer(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, SettingsUi.dp(this@KeyboardAppearanceActivity, 10).toFloat())
-                }
-            }
-            layoutParams = LinearLayout.LayoutParams(previewWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
+        val screenWidth = resources.displayMetrics.widthPixels
+        val cardWidth = (screenWidth * 0.84f).toInt()
+        val peekPadding = ((screenWidth - cardWidth) / 2).coerceAtLeast(SettingsUi.dp(this, 12))
+
+        carouselView = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@KeyboardAppearanceActivity, LinearLayoutManager.HORIZONTAL, false)
+            clipToPadding = false
+            setPadding(peekPadding, SettingsUi.dp(context, 2), peekPadding, SettingsUi.dp(context, 2))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            itemAnimator = null
         }
-        previewHeader.addView(previewContainer)
+        carouselAdapter = PreviewCarouselAdapter(cardWidth) { selected ->
+            when (selected) {
+                is JapaneseKeyboardMode -> prefs.japaneseKeyboard = selected
+                is EnglishKeyboardMode -> prefs.englishKeyboard = selected
+            }
+            carouselAdapter.updateSelection(selected)
+            refreshPerKeyboardOptions()
+        }
+        carouselView.adapter = carouselAdapter
+        PagerSnapHelper().attachToRecyclerView(carouselView)
+        previewHeader.addView(carouselView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         root.addView(previewHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val divider = View(this).apply {
@@ -135,6 +149,36 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, SettingsUi.dp(this@KeyboardAppearanceActivity, 4), 0, SettingsUi.dp(this@KeyboardAppearanceActivity, 32))
+        }
+
+        // Per-keyboard options section
+        SettingsUi.addSectionHeader(content, getString(R.string.settings_section_keyboard_options))
+        val (vRow, vSum) = SettingsUi.addActionRow(
+            content,
+            title = getString(R.string.settings_godan_variant_title),
+            summary = "",
+        ) {
+            showGodanVariantDialog()
+        }
+        godanVariantRow = vRow
+        godanVariantSummary = vSum
+
+        numberRowSwitch = SettingsUi.addSwitchRow(
+            content,
+            title = getString(R.string.settings_number_row_title),
+            initialChecked = prefs.showQwertyNumberRow,
+        ) { checked ->
+            prefs.showQwertyNumberRow = checked
+            carouselAdapter.notifyDataSetChanged()
+        }
+
+        flickGuideSwitch = SettingsUi.addSwitchRow(
+            content,
+            title = getString(R.string.settings_flick_guide_title),
+            initialChecked = prefs.showFlickGuide,
+        ) { checked ->
+            prefs.showFlickGuide = checked
+            carouselAdapter.notifyDataSetChanged()
         }
 
         // Theme section
@@ -156,7 +200,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             formatValue = { "$it%" },
         ) { scale ->
             prefs.keyboardHeightScale = scale
-            rebuildPreview()
+            carouselAdapter.notifyDataSetChanged()
         }
 
         bordersSwitch = SettingsUi.addSwitchRow(
@@ -165,16 +209,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             initialChecked = prefs.showKeyBorders,
         ) { checked ->
             prefs.showKeyBorders = checked
-            rebuildPreview()
-        }
-
-        flickGuideSwitch = SettingsUi.addSwitchRow(
-            content,
-            title = getString(R.string.settings_flick_guide_title),
-            initialChecked = prefs.showFlickGuide,
-        ) { checked ->
-            prefs.showFlickGuide = checked
-            rebuildPreview()
+            carouselAdapter.notifyDataSetChanged()
         }
 
         twoRowSwitch = SettingsUi.addSwitchRow(
@@ -190,9 +225,10 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
         setContentView(root)
 
         refreshPreviewTabs()
+        reloadCarouselOptions(scrollToSelected = true)
+        refreshPerKeyboardOptions()
         refreshThemeSelection()
         refreshFontSelection()
-        rebuildPreview()
     }
 
     override fun onDestroy() {
@@ -202,29 +238,50 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
+            PreferencesRepository.KEY_JAPANESE_KEYBOARD -> {
+                if (previewIsJapanese) {
+                    carouselAdapter.updateSelection(prefs.japaneseKeyboard)
+                    refreshPerKeyboardOptions()
+                }
+            }
+            PreferencesRepository.KEY_ENGLISH_KEYBOARD -> {
+                if (!previewIsJapanese) {
+                    carouselAdapter.updateSelection(prefs.englishKeyboard)
+                    refreshPerKeyboardOptions()
+                }
+            }
+            PreferencesRepository.KEY_GODAN_LAYOUT_STYLE -> {
+                refreshPerKeyboardOptions()
+                carouselAdapter.notifyDataSetChanged()
+            }
+            PreferencesRepository.KEY_QWERTY_NUMBER_ROW -> {
+                val checked = prefs.showQwertyNumberRow
+                numberRowSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
+                carouselAdapter.notifyDataSetChanged()
+            }
             PreferencesRepository.KEY_THEME_MODE -> {
                 refreshThemeSelection()
-                rebuildPreview()
+                carouselAdapter.notifyDataSetChanged()
             }
             PreferencesRepository.KEY_KEYBOARD_FONT -> {
                 refreshFontSelection()
-                rebuildPreview()
+                carouselAdapter.notifyDataSetChanged()
             }
             PreferencesRepository.KEY_KEY_BORDERS -> {
                 val checked = prefs.showKeyBorders
                 bordersSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
-                rebuildPreview()
+                carouselAdapter.notifyDataSetChanged()
             }
             PreferencesRepository.KEY_FLICK_GUIDE -> {
                 val checked = prefs.showFlickGuide
                 flickGuideSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
-                rebuildPreview()
+                carouselAdapter.notifyDataSetChanged()
             }
             PreferencesRepository.KEY_TWO_ROW_CANDIDATES -> {
                 val checked = prefs.twoRowCandidates
                 twoRowSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
             }
-            PreferencesRepository.KEY_HEIGHT_SCALE -> rebuildPreview()
+            PreferencesRepository.KEY_HEIGHT_SCALE -> carouselAdapter.notifyDataSetChanged()
         }
     }
 
@@ -266,6 +323,64 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
         styleTab(tabEn, !previewIsJapanese)
     }
 
+    private fun reloadCarouselOptions(scrollToSelected: Boolean) {
+        val options: List<Pair<Any, String>> = if (previewIsJapanese) {
+            listOf(
+                JapaneseKeyboardMode.GODAN to getString(R.string.settings_jp_godan),
+                JapaneseKeyboardMode.JAPANESE_FLICK to getString(R.string.settings_jp_flick),
+                JapaneseKeyboardMode.ROMAJI_QWERTY to getString(R.string.settings_jp_romaji),
+            )
+        } else {
+            listOf(
+                EnglishKeyboardMode.QWERTY to getString(R.string.settings_en_qwerty),
+                EnglishKeyboardMode.FLICK_12KEY to getString(R.string.settings_en_flick),
+            )
+        }
+        val selected: Any = if (previewIsJapanese) prefs.japaneseKeyboard else prefs.englishKeyboard
+        carouselAdapter.setOptions(options, selected)
+        if (scrollToSelected) {
+            val idx = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+            carouselView.scrollToPosition(idx)
+        }
+    }
+
+    private fun refreshPerKeyboardOptions() {
+        val isGodan = previewIsJapanese && prefs.japaneseKeyboard == JapaneseKeyboardMode.GODAN
+        val isQwerty = (previewIsJapanese && prefs.japaneseKeyboard == JapaneseKeyboardMode.ROMAJI_QWERTY) ||
+            (!previewIsJapanese && prefs.englishKeyboard == EnglishKeyboardMode.QWERTY)
+        val isFlickCapable = (previewIsJapanese && prefs.japaneseKeyboard != JapaneseKeyboardMode.ROMAJI_QWERTY) ||
+            (!previewIsJapanese && prefs.englishKeyboard == EnglishKeyboardMode.FLICK_12KEY)
+
+        godanVariantRow?.isVisible = isGodan
+        godanVariantSummary?.text = getString(
+            if (prefs.godanLayoutStyle == GodanLayoutStyle.ORIGINAL) {
+                R.string.settings_godan_variant_original
+            } else {
+                R.string.settings_godan_variant_plus
+            },
+        )
+        (numberRowSwitch?.parent as? View)?.isVisible = isQwerty
+        (flickGuideSwitch?.parent as? View)?.isVisible = isFlickCapable
+    }
+
+    private fun showGodanVariantDialog() {
+        val items = arrayOf(
+            getString(R.string.settings_godan_variant_plus),
+            getString(R.string.settings_godan_variant_original),
+        )
+        val checked = if (prefs.godanLayoutStyle == GodanLayoutStyle.ORIGINAL) 1 else 0
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_godan_variant_title)
+            .setSingleChoiceItems(items, checked) { dialog, which ->
+                prefs.godanLayoutStyle = if (which == 1) GodanLayoutStyle.ORIGINAL else GodanLayoutStyle.PLUS
+                refreshPerKeyboardOptions()
+                carouselAdapter.notifyDataSetChanged()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun buildThemeSwatchRow(): View {
         val sysDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val options = listOf(
@@ -302,7 +417,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                 setOnClickListener {
                     prefs.themeMode = mode
                     refreshThemeSelection()
-                    rebuildPreview()
+                    carouselAdapter.notifyDataSetChanged()
                 }
             }
             val inner = LinearLayout(this).apply {
@@ -311,7 +426,6 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                 val p = SettingsUi.dp(context, 10)
                 setPadding(p, p, p, p)
             }
-            // Mini color swatch preview
             val swatchBox = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -385,7 +499,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                 setOnClickListener {
                     prefs.keyboardFont = font
                     refreshFontSelection()
-                    rebuildPreview()
+                    carouselAdapter.notifyDataSetChanged()
                 }
             }
             val tv = TextView(this).apply {
@@ -441,16 +555,130 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             ThemeMode.SYSTEM -> GboardDefaultPalette.forNightMode(sysDark)
         }
 
-    private fun rebuildPreview() {
-        val sysDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val palette = resolvePaletteFor(prefs.themeMode, sysDark)
-        val font = KeyboardFontResolver.resolve(this, prefs.keyboardFont)
-        val fullW = resources.displayMetrics.widthPixels
-        val fullH = SettingsUi.dp(this, (242 * prefs.keyboardHeightScale / 100f).toInt())
+    private inner class PreviewCarouselAdapter(
+        private val cardWidthPx: Int,
+        private val onSelect: (Any) -> Unit,
+    ) : RecyclerView.Adapter<PreviewCarouselAdapter.Holder>() {
 
-        val preview: View = if (previewIsJapanese) {
-            when (prefs.japaneseKeyboard) {
-                JapaneseKeyboardMode.GODAN -> GodanKeyboardView(this).apply {
+        private var options: List<Pair<Any, String>> = emptyList()
+        private var selected: Any = JapaneseKeyboardMode.GODAN
+
+        inner class Holder(
+            val card: MaterialCardView,
+            val titleView: TextView,
+            val badgeView: TextView,
+            val previewContainer: ScaledPreviewContainer,
+        ) : RecyclerView.ViewHolder(card)
+
+        fun setOptions(nextOptions: List<Pair<Any, String>>, nextSelected: Any) {
+            options = nextOptions
+            selected = nextSelected
+            notifyDataSetChanged()
+        }
+
+        fun updateSelection(next: Any) {
+            selected = next
+            notifyDataSetChanged()
+        }
+
+        override fun getItemCount(): Int = options.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val ctx = parent.context
+            val margin = SettingsUi.dp(ctx, 6)
+            val card = MaterialCardView(ctx).apply {
+                layoutParams = RecyclerView.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = margin
+                    marginEnd = margin
+                }
+                radius = SettingsUi.dp(ctx, 16).toFloat()
+                cardElevation = 0f
+                isClickable = true
+                isFocusable = true
+            }
+            val inner = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                val p = SettingsUi.dp(ctx, 10)
+                setPadding(p, p, p, p)
+            }
+            val header = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = SettingsUi.dp(ctx, 6) }
+            }
+            val titleView = TextView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val badgeView = TextView(ctx).apply {
+                text = ctx.getString(R.string.settings_selected_badge)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                val h = SettingsUi.dp(ctx, 8)
+                val v = SettingsUi.dp(ctx, 2)
+                setPadding(h, v, h, v)
+                background = GradientDrawable().apply {
+                    cornerRadius = SettingsUi.dp(ctx, 999).toFloat()
+                    setColor(SettingsUi.resolveColor(ctx, AppCompatR.attr.colorPrimary))
+                }
+                setTextColor(SettingsUi.resolveColor(ctx, MaterialR.attr.colorOnPrimary))
+            }
+            header.addView(titleView)
+            header.addView(badgeView)
+
+            val previewContainer = ScaledPreviewContainer(ctx).apply {
+                clipChildren = true
+                clipToPadding = true
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, SettingsUi.dp(ctx, 10).toFloat())
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            }
+            inner.addView(header)
+            inner.addView(previewContainer)
+            card.addView(inner)
+            return Holder(card, titleView, badgeView, previewContainer)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val (mode, label) = options[position]
+            val isSelected = mode == selected
+            val ctx = holder.card.context
+
+            holder.titleView.text = label
+            holder.titleView.setTextColor(
+                SettingsUi.resolveColor(
+                    ctx,
+                    if (isSelected) AppCompatR.attr.colorPrimary else MaterialR.attr.colorOnSurface,
+                ),
+            )
+            holder.badgeView.isVisible = isSelected
+            holder.card.strokeWidth = SettingsUi.dp(ctx, if (isSelected) 2 else 1)
+            holder.card.strokeColor = SettingsUi.resolveColor(
+                ctx,
+                if (isSelected) AppCompatR.attr.colorPrimary else MaterialR.attr.colorOutlineVariant,
+            )
+
+            val sysDark = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val palette = resolvePaletteFor(prefs.themeMode, sysDark)
+            val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
+            val fullW = ctx.resources.displayMetrics.widthPixels
+            val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
+
+            val preview: View = when (mode) {
+                JapaneseKeyboardMode.GODAN -> GodanKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
                     layoutStyle = prefs.godanLayoutStyle
@@ -458,44 +686,45 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                     showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
-                JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(this).apply {
+                JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
-                    mode = FlickKeyboardMode.JAPANESE
+                    this.mode = FlickKeyboardMode.JAPANESE
                     showFlickGuide = prefs.showFlickGuide
                     showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
-                JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(this).apply {
+                JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {
                     setPalette(palette)
                     setKeyboardFont(font)
-                    mode = QwertyMode.ROMAJI_JAPANESE
+                    this.mode = QwertyMode.ROMAJI_JAPANESE
                     showNumberRow = prefs.showQwertyNumberRow
                     showKeyBorders = prefs.showKeyBorders
                     inputAllowed = { false }
                 }
+                EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(ctx).apply {
+                    setPalette(palette)
+                    setKeyboardFont(font)
+                    this.mode = FlickKeyboardMode.ENGLISH
+                    showFlickGuide = prefs.showFlickGuide
+                    showKeyBorders = prefs.showKeyBorders
+                    inputAllowed = { false }
+                }
+                EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(ctx).apply {
+                    setPalette(palette)
+                    setKeyboardFont(font)
+                    this.mode = QwertyMode.ENGLISH
+                    showNumberRow = prefs.showQwertyNumberRow
+                    showKeyBorders = prefs.showKeyBorders
+                    inputAllowed = { false }
+                }
+                else -> QwertyKeyboardView(ctx).apply { inputAllowed = { false } }
             }
-        } else {
-            when (prefs.englishKeyboard) {
-                EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(this).apply {
-                    setPalette(palette)
-                    setKeyboardFont(font)
-                    mode = FlickKeyboardMode.ENGLISH
-                    showFlickGuide = prefs.showFlickGuide
-                    showKeyBorders = prefs.showKeyBorders
-                    inputAllowed = { false }
-                }
-                EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(this).apply {
-                    setPalette(palette)
-                    setKeyboardFont(font)
-                    mode = QwertyMode.ENGLISH
-                    showNumberRow = prefs.showQwertyNumberRow
-                    showKeyBorders = prefs.showKeyBorders
-                    inputAllowed = { false }
-                }
+            holder.previewContainer.setTargetKeyboard(preview, fullW, fullH)
+            holder.card.setOnClickListener {
+                if (mode != selected) onSelect(mode)
             }
         }
-        previewContainer.setTargetKeyboard(preview, fullW, fullH)
     }
 
     private class ScaledPreviewContainer(context: Context) : FrameLayout(context) {
