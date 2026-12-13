@@ -119,6 +119,7 @@ class GodanistImeService : InputMethodService(),
     private var deleteRepeatRunnable: Runnable? = null
     private var lastHapticMs: Long = 0L
     private var lastActionWasEnglish12KeyChar: Boolean = false
+    private var isTemporaryIncognito: Boolean = false
     private val otpStoreListener: () -> Unit = {
         if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
             if (isEnglishTextLayer()) {
@@ -210,6 +211,20 @@ class GodanistImeService : InputMethodService(),
                     updateActiveLayerViews()
                 } else {
                     clipboardView.refresh()
+                }
+            }
+            onToggleIncognito = {
+                performKeyFeedback()
+                isTemporaryIncognito = !isTemporaryIncognito
+                candidateBar.setIncognitoActive(isTemporaryIncognito)
+                mozc.updateConfig(incognitoMode = !prefs.learningEnabled || isIncognitoEditor(currentInputEditorInfo))
+                if (isTemporaryIncognito) {
+                    resetCommitHistoryChain()
+                    if (!editorSync.hasPreeditInEditor) {
+                        candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+                    }
+                } else if (isEnglishTextLayer() && !editorSync.hasPreeditInEditor) {
+                    updateEnglishPredictions()
                 }
             }
             onExpandChanged = { expanded ->
@@ -1267,6 +1282,7 @@ class GodanistImeService : InputMethodService(),
         candidateBar.setPalette(palette)
         candidateBar.setKeyboardFont(font)
         candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
+        candidateBar.setIncognitoActive(isTemporaryIncognito)
         candidateBar.setTwoRowMode(prefs.twoRowCandidates)
 
         godanView.setPalette(palette)
@@ -1574,6 +1590,7 @@ class GodanistImeService : InputMethodService(),
         currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
 
     private fun isIncognitoEditor(info: EditorInfo?): Boolean {
+        if (isTemporaryIncognito) return true
         if (info == null) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0

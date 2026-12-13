@@ -42,6 +42,7 @@ class CandidateBarView @JvmOverloads constructor(
     var onCycleTheme: () -> Unit = {}
     var onToggleOneHanded: () -> Unit = {}
     var onOpenClipboard: () -> Unit = {}
+    var onToggleIncognito: () -> Unit = {}
     var onExpandChanged: (Boolean) -> Unit = {}
     var onHasCandidatesChanged: (Boolean) -> Unit = {}
 
@@ -64,6 +65,7 @@ class CandidateBarView @JvmOverloads constructor(
 
     private var candidatesExpanded = false
     private var twoRowMode = true
+    private var incognitoActive = false
     private var activeLayoutMode = LayoutMode.SINGLE_ROW
     private var items: List<MozcCandidateItem> = emptyList()
     private var packedRows: List<List<PackedCell>> = emptyList()
@@ -82,6 +84,7 @@ class CandidateBarView @JvmOverloads constructor(
     private val themeBtn: ImageButton
     private val oneHandedBtn: ImageButton
     private val clipboardBtn: ImageButton
+    private val incognitoBtn: ImageButton
     private val recyclerView: RecyclerView
     private val expandBtn: ImageButton
     private val singleRowAdapter = SingleRowAdapter()
@@ -102,6 +105,9 @@ class CandidateBarView @JvmOverloads constructor(
         clipboardBtn = createIconButton(R.drawable.ic_clipboard_24, R.string.toolbar_clipboard) {
             onOpenClipboard()
         }
+        incognitoBtn = createIconButton(R.drawable.ic_incognito_24, R.string.toolbar_incognito) {
+            onToggleIncognito()
+        }
 
         quickMenuRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -110,6 +116,7 @@ class CandidateBarView @JvmOverloads constructor(
             addView(themeBtn)
             addView(oneHandedBtn)
             addView(clipboardBtn)
+            addView(incognitoBtn)
         }
 
         recyclerView = RecyclerView(context).apply {
@@ -193,6 +200,12 @@ class CandidateBarView @JvmOverloads constructor(
         oneHandedBtn.setImageResource(
             if (active) R.drawable.ic_one_handed_active_24 else R.drawable.ic_one_handed_24,
         )
+    }
+
+    fun setIncognitoActive(active: Boolean) {
+        if (incognitoActive == active) return
+        incognitoActive = active
+        updateIncognitoButtonStyle()
     }
 
     fun setTwoRowMode(enabled: Boolean) {
@@ -367,6 +380,7 @@ class CandidateBarView @JvmOverloads constructor(
                 setColor(ColorUtils.setAlphaComponent(palette.specialKey, 150))
             }
         }
+        updateIncognitoButtonStyle()
         expandBtn.setColorFilter(tint)
         expandBtn.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -374,6 +388,20 @@ class CandidateBarView @JvmOverloads constructor(
         }
         singleRowAdapter.notifyDataSetChanged()
         rowGroupedAdapter.notifyDataSetChanged()
+    }
+
+    private fun updateIncognitoButtonStyle() {
+        incognitoBtn.setColorFilter(if (incognitoActive) palette.enterText else palette.toolbarIcon)
+        incognitoBtn.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(
+                if (incognitoActive) {
+                    palette.accent
+                } else {
+                    ColorUtils.setAlphaComponent(palette.specialKey, 150)
+                },
+            )
+        }
     }
 
     private fun createIconButton(iconRes: Int, contentDescRes: Int, onClick: () -> Unit): ImageButton =
