@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Godanist</string>
     <string name="ime_name">Godanist</string>
-    <string name="subtype_japanese">日本語 (GODAN)</string>
-    <string name="subtype_english">英語 (QWERTY)</string>
+    <string name="subtype_japanese">日本語（GODAN）</string>
+    <string name="subtype_english">英語（QWERTY）</string>
 
     <string name="settings_title">Godanist</string>
     <string name="settings_setup_enable_title">システム設定で Godanist を有効にする</string>
@@ -14,7 +14,6 @@
     <string name="settings_setup_ready">Godanist は有効で入力可能です</string>
 
     <string name="settings_section_languages">キーボード・外観</string>
-    <string name="settings_section_theme">テーマ・外観</string>
     <string name="settings_section_appearance">外観・表示</string>
     <string name="settings_section_operation">操作・入力</string>
     <string name="settings_section_assist">入力補助（OTP・クリップボード）</string>
@@ -22,18 +21,16 @@
     <string name="settings_appearance_page_title">配列・テーマ・外観</string>
     <string name="settings_preview_tab_jp">日本語</string>
     <string name="settings_preview_tab_en">英語</string>
-    <string name="settings_jp_keyboard_title">日本語キーボード</string>
     <string name="settings_jp_godan">GODAN</string>
     <string name="settings_jp_flick">12キーフリック</string>
-    <string name="settings_jp_romaji">日本語ローマ字 (QWERTY)</string>
-    <string name="settings_en_keyboard_title">英語キーボード</string>
-    <string name="settings_en_qwerty">英語 (QWERTY)</string>
+    <string name="settings_jp_romaji">日本語ローマ字（QWERTY）</string>
+    <string name="settings_en_qwerty">英語（QWERTY）</string>
     <string name="settings_en_flick">英語 12キーフリック</string>
     <string name="settings_godan_variant_title">GODAN 配列タイプ</string>
     <string name="settings_godan_variant_plus">GODAN+（拡張・拗音ショートカット）</string>
     <string name="settings_godan_variant_original">GODAN（オリジナル）</string>
     <string name="settings_otp_service_label">Godanist 認証コード読み取り</string>
-    <string name="settings_otp_autofill_title">通知から認証コード(OTP)を候補表示</string>
+    <string name="settings_otp_autofill_title">通知から認証コード（OTP）を候補表示</string>
     <string name="settings_otp_permission_title">通知へのアクセス許可</string>
     <string name="settings_otp_permission_granted">許可済み（通知から認証コードを自動抽出します）</string>
     <string name="settings_otp_permission_missing">未許可（タップして端末の通知アクセス設定を開く）</string>
@@ -47,9 +44,8 @@
     <string name="settings_clipboard_retention_unlimited">無期限</string>
     <string name="settings_clipboard_retention_summary_format">%1$s（ピン留め項目は期限なし）</string>
     <string name="settings_selected_badge">選択中</string>
-    <string name="settings_try_typing_hint">ここで試し打ち（GODAN / QWERTY）…</string>
+    <string name="settings_try_typing_hint">ここで試し打ち…</string>
 
-    <string name="settings_section_preferences">設定</string>
     <string name="settings_theme_title">テーマ</string>
     <string name="settings_theme_dynamic">Material You</string>
     <string name="settings_theme_system">システム設定に従う</string>
@@ -89,7 +85,6 @@
     <string name="user_dict_add">単語を追加</string>
     <string name="user_dict_edit">単語を編集</string>
     <string name="user_dict_import">TSV インポート</string>
-    <string name="user_dict_export">TSV エクスポート</string>
     <string name="user_dict_reading">読み（ひらがな）</string>
     <string name="user_dict_word">単語</string>
     <string name="user_dict_pos">品詞</string>
@@ -98,7 +93,6 @@
     <string name="candidate_delete_confirm">「%1$s」を学習履歴から削除しますか？</string>
     <string name="candidate_expand">候補一覧を開く</string>
     <string name="candidate_collapse">候補一覧を閉じる</string>
-    <string name="toolbar_menu">クイックメニュー</string>
     <string name="toolbar_settings">設定</string>
     <string name="toolbar_theme">テーマ切替</string>
     <string name="toolbar_one_handed">片手モード</string>

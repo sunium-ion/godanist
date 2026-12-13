@@ -1,5 +1,4 @@
 <resources>
-    <string name="godan_title">Godan</string>
     <string name="godan_undo">元に戻す</string>
     <string name="godan_backspace">削除</string>
     <string name="godan_cursor_left">カーソル左</string>
