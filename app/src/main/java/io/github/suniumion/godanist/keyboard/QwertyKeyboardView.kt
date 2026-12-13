@@ -158,6 +158,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var activeArrowCommand: QwertyCommand? = null
     private val arrowPopup by lazy(LazyThreadSafetyMode.NONE) { GodanFlickPopup(this) }
     private var upFlickDigitFired: Boolean = false
+    private var downFlickUpperFired: Boolean = false
     private var inAccentPicker: Boolean = false
     private var accentVariants: List<Char> = emptyList()
     private var accentSelectedIndex: Int = 0
@@ -238,7 +239,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
         val kv = activeKeyView ?: return@Runnable
         val charKey = kv.spec.action as? KeyAction.CharKey ?: return@Runnable
-        if (mode != QwertyMode.ENGLISH || upFlickDigitFired || inSpaceDrag || inDeleteSlide) return@Runnable
+        if (mode != QwertyMode.ENGLISH || upFlickDigitFired || downFlickUpperFired || inSpaceDrag || inDeleteSlide) return@Runnable
         val variants = QwertyAccentCatalog.variantsFor(charKey.lower, shiftState != ShiftState.OFF)
         if (variants.isEmpty()) return@Runnable
         showAccentPopup(kv, variants)
@@ -483,6 +484,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         oneHandedLongPressTriggered = false
         activeArrowCommand = null
         upFlickDigitFired = false
+        downFlickUpperFired = false
         inAccentPicker = false
         accentVariants = emptyList()
         accentSelectedIndex = 0
@@ -605,12 +607,31 @@ class QwertyKeyboardView @JvmOverloads constructor(
             if (dy <= -dp(18f) && abs(dy) >= abs(dx) * 0.8f) {
                 if (!upFlickDigitFired) {
                     upFlickDigitFired = true
+                    downFlickUpperFired = false
                     mainHandler.removeCallbacks(longPressAccentRunnable)
                     popupLabel.text = altUp.toString()
                     onStepFeedback()
                 }
             } else if (upFlickDigitFired && dy > -dp(10f)) {
                 upFlickDigitFired = false
+                popupLabel.text = if (shiftState != ShiftState.OFF) {
+                    charKey.upper.toString()
+                } else {
+                    kv.spec.label
+                }
+            }
+        }
+        if (mode == QwertyMode.ENGLISH && charKey.lower != charKey.upper) {
+            if (dy >= dp(18f) && abs(dy) >= abs(dx) * 0.8f) {
+                if (!downFlickUpperFired) {
+                    downFlickUpperFired = true
+                    upFlickDigitFired = false
+                    mainHandler.removeCallbacks(longPressAccentRunnable)
+                    popupLabel.text = charKey.upper.toString()
+                    onStepFeedback()
+                }
+            } else if (downFlickUpperFired && dy < dp(10f)) {
+                downFlickUpperFired = false
                 popupLabel.text = if (shiftState != ShiftState.OFF) {
                     charKey.upper.toString()
                 } else {
@@ -636,6 +657,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         }
         val pickedAccent = if (inAccentPicker) accentVariants.getOrNull(accentSelectedIndex) else null
         val wasUpFlickDigit = upFlickDigitFired
+        val wasDownFlickUpper = downFlickUpperFired
         val resolvedArrow = activeArrowCommand
         clearActiveState()
         when (val action = kv.spec.action) {
@@ -643,6 +665,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
                 val ch = when {
                     pickedAccent != null -> pickedAccent
                     wasUpFlickDigit && action.altUp != null -> action.altUp
+                    wasDownFlickUpper -> action.upper
                     shiftState != ShiftState.OFF -> action.upper
                     else -> action.lower
                 }
@@ -755,6 +778,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         oneHandedLongPressTriggered = false
         activeArrowCommand = null
         upFlickDigitFired = false
+        downFlickUpperFired = false
         inAccentPicker = false
         accentVariants = emptyList()
         accentSelectedIndex = 0
