@@ -60,14 +60,24 @@ enum class KeyboardFont(val prefValue: String) {
 
 enum class ClipboardRetention(val prefValue: String, val durationMs: Long?) {
     ONE_HOUR("1h", 60L * 60L * 1000L),
+    THREE_HOURS("3h", 3L * 60L * 60L * 1000L),
     TWENTY_FOUR_HOURS("24h", 24L * 60L * 60L * 1000L),
+    THREE_DAYS("3d", 3L * 24L * 60L * 60L * 1000L),
     SEVEN_DAYS("7d", 7L * 24L * 60L * 60L * 1000L),
-    THIRTY_DAYS("30d", 30L * 24L * 60L * 60L * 1000L),
+    UNTIL_REBOOT("reboot", null),
     UNLIMITED("unlimited", null);
+
+    fun applyTo(
+        store: io.github.suniumion.godanist.keyboard.ClipboardHistoryStore,
+        bootTimeMs: Long = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime(),
+    ) {
+        store.retentionDurationMs = durationMs
+        store.minTimestampMs = if (this == UNTIL_REBOOT) bootTimeMs else null
+    }
 
     companion object {
         fun fromPref(value: String?): ClipboardRetention =
-            entries.firstOrNull { it.prefValue == value } ?: UNLIMITED
+            entries.firstOrNull { it.prefValue == value } ?: TWENTY_FOUR_HOURS
     }
 }
 

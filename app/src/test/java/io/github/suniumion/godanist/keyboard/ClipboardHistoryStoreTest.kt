@@ -82,6 +82,27 @@ class ClipboardHistoryStoreTest {
         assertEquals(listOf("pinned-old", "unpinned-recent"), store.getEntries().map { it.text })
     }
 
+    @Test
+    fun minTimestampExpiresEntriesBeforeBootWhileKeepingPinnedAndPostBoot() {
+        var now = 1_000L
+        val prefs = InMemorySharedPreferences()
+        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { now })
+
+        store.record("pinned-before-boot")
+        store.togglePin(store.getEntries().first().id)
+
+        now = 2_000L
+        store.record("unpinned-before-boot")
+
+        now = 5_000L // simulated reboot timestamp
+        store.record("unpinned-after-boot")
+
+        now = 6_000L
+        store.minTimestampMs = 5_000L
+        assertTrue(store.pruneExpired())
+        assertEquals(listOf("pinned-before-boot", "unpinned-after-boot"), store.getEntries().map { it.text })
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = linkedMapOf<String, Any?>()
 

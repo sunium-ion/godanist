@@ -39,9 +39,11 @@
     <string name="settings_otp_permission_missing">未許可（タップして端末の通知アクセス設定を開く）</string>
     <string name="settings_clipboard_retention_title">クリップボードの保存期間</string>
     <string name="settings_clipboard_retention_1h">1時間</string>
+    <string name="settings_clipboard_retention_3h">3時間</string>
     <string name="settings_clipboard_retention_24h">24時間</string>
+    <string name="settings_clipboard_retention_3d">3日間</string>
     <string name="settings_clipboard_retention_7d">7日間</string>
-    <string name="settings_clipboard_retention_30d">30日間</string>
+    <string name="settings_clipboard_retention_reboot">再起動まで</string>
     <string name="settings_clipboard_retention_unlimited">無期限</string>
     <string name="settings_clipboard_retention_summary_format">%1$s（ピン留め項目は期限なし）</string>
     <string name="settings_selected_badge">選択中</string>

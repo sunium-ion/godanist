@@ -283,7 +283,7 @@ class SettingsActivity : AppCompatActivity() {
                 ClipboardHistoryStore(
                     getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
                 ).apply {
-                    retentionDurationMs = selected.durationMs
+                    selected.applyTo(this)
                     pruneExpired()
                 }
                 refreshClipboardRetentionSummary()
@@ -295,9 +295,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun clipboardRetentionLabel(retention: ClipboardRetention): String = when (retention) {
         ClipboardRetention.ONE_HOUR -> getString(R.string.settings_clipboard_retention_1h)
+        ClipboardRetention.THREE_HOURS -> getString(R.string.settings_clipboard_retention_3h)
         ClipboardRetention.TWENTY_FOUR_HOURS -> getString(R.string.settings_clipboard_retention_24h)
+        ClipboardRetention.THREE_DAYS -> getString(R.string.settings_clipboard_retention_3d)
         ClipboardRetention.SEVEN_DAYS -> getString(R.string.settings_clipboard_retention_7d)
-        ClipboardRetention.THIRTY_DAYS -> getString(R.string.settings_clipboard_retention_30d)
+        ClipboardRetention.UNTIL_REBOOT -> getString(R.string.settings_clipboard_retention_reboot)
         ClipboardRetention.UNLIMITED -> getString(R.string.settings_clipboard_retention_unlimited)
     }
 

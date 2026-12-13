@@ -28,6 +28,7 @@ class ClipboardHistoryStore(
 
     var onChanged: () -> Unit = {}
     var retentionDurationMs: Long? = null
+    var minTimestampMs: Long? = null
 
     fun attachSystemClipboard(context: Context) {
         appContext = context.applicationContext
@@ -86,9 +87,8 @@ class ClipboardHistoryStore(
             .filter { it.isNotEmpty() }
             .mapNotNull(::decodeEntry)
             .toList()
-        val retentionMs = retentionDurationMs
-        val valid = if (retentionMs != null && retentionMs > 0L) {
-            val cutoff = nowProvider() - retentionMs
+        val cutoff = effectiveCutoffMs()
+        val valid = if (cutoff != null) {
             parsed.filter { it.pinned || it.timestampMs >= cutoff }
         } else {
             parsed
@@ -101,8 +101,7 @@ class ClipboardHistoryStore(
     }
 
     fun pruneExpired(): Boolean {
-        val retentionMs = retentionDurationMs ?: return false
-        if (retentionMs <= 0L) return false
+        val cutoff = effectiveCutoffMs() ?: return false
         val raw = prefs.getString(KEY_ENTRIES, null).orEmpty()
         if (raw.isEmpty()) return false
         val parsed = raw.split('\n')
@@ -110,12 +109,21 @@ class ClipboardHistoryStore(
             .filter { it.isNotEmpty() }
             .mapNotNull(::decodeEntry)
             .toList()
-        val cutoff = nowProvider() - retentionMs
         val valid = parsed.filter { it.pinned || it.timestampMs >= cutoff }
         if (valid.size == parsed.size) return false
         saveEntries(sortPinnedFirst(valid).take(maxSize))
         onChanged()
         return true
+    }
+
+    private fun effectiveCutoffMs(): Long? {
+        val durationCutoff = retentionDurationMs?.takeIf { it > 0L }?.let { nowProvider() - it }
+        val minTs = minTimestampMs
+        return when {
+            durationCutoff != null && minTs != null -> maxOf(durationCutoff, minTs)
+            durationCutoff != null -> durationCutoff
+            else -> minTs
+        }
     }
 
     fun record(text: String): Boolean {

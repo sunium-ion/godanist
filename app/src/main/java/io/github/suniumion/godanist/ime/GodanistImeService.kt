@@ -153,7 +153,7 @@ class GodanistImeService : InputMethodService(),
         clipboardStore = ClipboardHistoryStore(
             getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
         ).apply {
-            retentionDurationMs = prefs.clipboardRetention.durationMs
+            prefs.clipboardRetention.applyTo(this)
             attachSystemClipboard(this@GodanistImeService)
             onChanged = {
                 mainHandler.post {
@@ -1398,7 +1398,7 @@ class GodanistImeService : InputMethodService(),
         symbolView.setKeyboardFont(font)
         symbolView.showKeyBorders = prefs.showKeyBorders
 
-        clipboardStore.retentionDurationMs = prefs.clipboardRetention.durationMs
+        prefs.clipboardRetention.applyTo(clipboardStore)
         clipboardStore.pruneExpired()
         clipboardView.setPalette(palette)
         clipboardView.setKeyboardFont(font)
