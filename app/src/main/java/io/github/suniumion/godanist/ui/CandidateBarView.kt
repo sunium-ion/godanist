@@ -40,6 +40,7 @@ class CandidateBarView @JvmOverloads constructor(
     var onCycleTheme: () -> Unit = {}
     var onToggleOneHanded: () -> Unit = {}
     var onOpenClipboard: () -> Unit = {}
+    var onOpenTextEditing: () -> Unit = {}
     var onToggleIncognito: () -> Unit = {}
     var onExpandChanged: (Boolean) -> Unit = {}
     var onHasCandidatesChanged: (Boolean) -> Unit = {}
@@ -82,6 +83,7 @@ class CandidateBarView @JvmOverloads constructor(
     private val themeBtn: ImageButton
     private val oneHandedBtn: ImageButton
     private val clipboardBtn: ImageButton
+    private val textEditingBtn: ImageButton
     private val incognitoBtn: ImageButton
     private val recyclerView: RecyclerView
     private val expandBtn: ImageButton
@@ -103,6 +105,9 @@ class CandidateBarView @JvmOverloads constructor(
         clipboardBtn = createIconButton(R.drawable.ic_clipboard_24, R.string.toolbar_clipboard) {
             onOpenClipboard()
         }
+        textEditingBtn = createIconButton(R.drawable.ic_text_select_24, R.string.toolbar_text_editing) {
+            onOpenTextEditing()
+        }
         incognitoBtn = createIconButton(R.drawable.ic_incognito_24, R.string.toolbar_incognito) {
             onToggleIncognito()
         }
@@ -114,6 +119,7 @@ class CandidateBarView @JvmOverloads constructor(
             addView(themeBtn)
             addView(oneHandedBtn)
             addView(clipboardBtn)
+            addView(textEditingBtn)
             addView(incognitoBtn)
         }
 
@@ -375,7 +381,7 @@ class CandidateBarView @JvmOverloads constructor(
     private fun applyPalette() {
         setBackgroundColor(palette.background)
         val tint = palette.toolbarIcon
-        listOf(settingsBtn, themeBtn, oneHandedBtn, clipboardBtn).forEach { btn ->
+        listOf(settingsBtn, themeBtn, oneHandedBtn, clipboardBtn, textEditingBtn).forEach { btn ->
             btn.setColorFilter(tint)
             btn.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL

@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="@color/keyboard_icon_color"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/keyboard_icon_color"
+        android:pathData="M9,4v2h2v12H9v2h6v-2h-2V6h2V4H9zM7.5,8.5L4,12l3.5,3.5L8.91,14.09 6.83,12l2.08,-2.09L7.5,8.5zM16.5,8.5l-1.41,1.41L17.17,12l-2.08,2.09 1.41,1.41L20,12l-3.5,-3.5z" />
+</vector>

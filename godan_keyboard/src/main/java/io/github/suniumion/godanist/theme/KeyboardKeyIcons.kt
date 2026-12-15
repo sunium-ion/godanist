@@ -219,6 +219,63 @@ object KeyboardKeyIcons {
         canvas.drawPath(path, paint)
     }
 
+    fun drawTriangleVertical(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        pointDown: Boolean,
+        ink: Int,
+        paint: Paint,
+        path: Path,
+    ) {
+        paint.style = Paint.Style.FILL
+        paint.color = ink
+
+        val dir = if (pointDown) 1f else -1f
+        val tipY = cy + dir * r * 0.78f
+        val baseY = cy - dir * r * 0.62f
+        val halfW = r * 0.76f
+        path.reset()
+        path.moveTo(cx, tipY)
+        path.lineTo(cx - halfW, baseY)
+        path.lineTo(cx + halfW, baseY)
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+
+    fun drawBoundaryArrow(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        toEnd: Boolean,
+        ink: Int,
+        strokeWidth: Float,
+        paint: Paint,
+        path: Path,
+    ) {
+        val dir = if (toEnd) 1f else -1f
+        val barX = cx + dir * r * 0.68f
+        val halfH = r * 0.74f
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = ink
+        paint.strokeWidth = strokeWidth
+        canvas.drawLine(barX, cy - halfH, barX, cy + halfH, paint)
+
+        paint.style = Paint.Style.FILL
+        val tipX = cx + dir * r * 0.42f
+        val baseX = cx - dir * r * 0.66f
+        val triHalfH = r * 0.64f
+        path.reset()
+        path.moveTo(tipX, cy)
+        path.lineTo(baseX, cy - triHalfH)
+        path.lineTo(baseX, cy + triHalfH)
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+
     fun drawShift(
         canvas: Canvas,
         cx: Float,
