@@ -353,11 +353,17 @@ class CandidateBarView @JvmOverloads constructor(
         } else {
             (resources.displayMetrics.widthPixels - dp(8)).coerceAtLeast(dp(200))
         }
-        val expandReserved = dp(40)
+        val arrowReserve = CandidateRowPacker.row0ArrowReservePx(availableWidth) { dp(it) }
+        val expandLp = expandBtn.layoutParams as LayoutParams
+        val targetMarginEnd = ((arrowReserve - dp(34)) / 2).coerceAtLeast(0)
+        if (expandLp.marginEnd != targetMarginEnd) {
+            expandLp.marginEnd = targetMarginEnd
+            expandBtn.layoutParams = expandLp
+        }
         packedRows = packIntoJustifiedRows(
             candidates = items,
             fullWidthPx = availableWidth,
-            firstRowRightReservePx = expandReserved,
+            firstRowRightReservePx = arrowReserve,
             measureTextWidth = { measurePaint.measureText(it) },
             dp = { dp(it) },
         )
@@ -522,7 +528,7 @@ class CandidateBarView @JvmOverloads constructor(
         override fun onBindViewHolder(holder: RowHolder, position: Int) {
             val rowLayout = holder.rowLayout
             rowLayout.removeAllViews()
-            rowLayout.setPadding(0, 0, if (position == 0) dp(40) else 0, 0)
+            rowLayout.setPadding(0, 0, 0, 0)
             val rowItems = packedRows[position]
             val divW = dp(1).coerceAtLeast(1)
             rowItems.forEachIndexed { idxInRow, cellSpec ->
