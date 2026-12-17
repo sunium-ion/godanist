@@ -113,18 +113,17 @@ class GodanFlickPopup(private val anchorRoot: View) {
             dismiss()
             return
         }
+        val scale = effectiveScale(anchorKey)
         activeArrowCommand = null
         arrowIconView.visibility = View.GONE
         labelView.visibility = View.VISIBLE
         labelView.text = text
-        labelView.setTextSize(
-            TypedValue.COMPLEX_UNIT_SP,
-            when {
-                text.length >= 3 -> 16f
-                isFlick -> 20f
-                else -> 21f
-            },
-        )
+        val baseSp = when {
+            text.length >= 3 -> 16f
+            isFlick -> 20f
+            else -> 21f
+        }
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
         showPopupWindow(anchorKey)
     }
 
@@ -141,17 +140,22 @@ class GodanFlickPopup(private val anchorRoot: View) {
     }
 
     private fun showPopupWindow(anchorKey: View) {
-        val popupWidth = maxOf(anchorKey.width, dp(52f).toInt())
-        val popupHeight = dp(46f).toInt()
+        val scale = effectiveScale(anchorKey)
+        val anchorVisualW = (anchorKey.width * scale).toInt()
+        val rootVisualW = (anchorRoot.width * scale).toInt()
+        val popupWidth = maxOf(anchorVisualW, (dp(52f) * scale).toInt())
+        val popupHeight = (dp(46f) * scale).toInt()
+        backgroundDrawable.cornerRadius = dp(18f) * scale
 
         anchorKey.getLocationInWindow(anchorLocation)
         anchorRoot.getLocationInWindow(rootLocation)
 
-        val minX = rootLocation[0] + dp(4f).toInt()
-        val maxX = rootLocation[0] + anchorRoot.width - popupWidth - dp(4f).toInt()
-        val rawX = anchorLocation[0] + (anchorKey.width - popupWidth) / 2
+        val marginX = (dp(4f) * scale).toInt()
+        val minX = rootLocation[0] + marginX
+        val maxX = rootLocation[0] + rootVisualW - popupWidth - marginX
+        val rawX = anchorLocation[0] + (anchorVisualW - popupWidth) / 2
         val x = rawX.coerceIn(minX, maxOf(minX, maxX))
-        val y = anchorLocation[1] - popupHeight - dp(6f).toInt()
+        val y = anchorLocation[1] - popupHeight - (dp(6f) * scale).toInt()
 
         if (popupWindow.isShowing) {
             popupWindow.update(x, y, popupWidth, popupHeight)
@@ -162,6 +166,16 @@ class GodanFlickPopup(private val anchorRoot: View) {
                 popupWindow.showAtLocation(anchorRoot, Gravity.NO_GRAVITY, x, y)
             }
         }
+    }
+
+    private fun effectiveScale(view: View): Float {
+        var scale = 1f
+        var cur: View? = view
+        while (cur != null) {
+            scale *= cur.scaleX
+            cur = cur.parent as? View
+        }
+        return scale.coerceIn(0.25f, 2f)
     }
 
     fun dismiss() {

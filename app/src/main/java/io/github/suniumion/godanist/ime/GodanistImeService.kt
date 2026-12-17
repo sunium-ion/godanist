@@ -65,6 +65,7 @@ import io.github.suniumion.godanist.ui.CandidateBarView
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request.SpecialRomanjiTable
+import kotlin.math.roundToInt
 
 class GodanistImeService : InputMethodService(),
     SharedPreferences.OnSharedPreferenceChangeListener {
@@ -88,6 +89,7 @@ class GodanistImeService : InputMethodService(),
     private lateinit var englishPredictor: EnglishWordPredictor
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var scaledImeContainer: ScaledImeContainer
     private lateinit var imeShell: LinearLayout
     private lateinit var candidateBar: CandidateBarView
     private lateinit var keyboardContainer: FrameLayout
@@ -185,8 +187,14 @@ class GodanistImeService : InputMethodService(),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyboardHeightPx()),
         )
 
+        scaledImeContainer = ScaledImeContainer(this).apply {
+            addView(
+                imeShell,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
         rootContainer.addView(
-            imeShell,
+            scaledImeContainer,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
@@ -1113,28 +1121,28 @@ class GodanistImeService : InputMethodService(),
         numberView.showKeyBorders = prefs.showKeyBorders
 
         val oneHanded = prefs.oneHandedMode
-        val scale = prefs.oneHandedScale / 100f
-        val shellLp = imeShell.layoutParams as FrameLayout.LayoutParams
         val widthPx = resources.displayMetrics.widthPixels
-        val rawShellWidth = (widthPx * scale).toInt()
-        val emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(dp(40))
-        val shellWidth = (widthPx - emptyWidth).coerceAtLeast(dp(180))
+        val shellLp = scaledImeContainer.layoutParams as FrameLayout.LayoutParams
+        val effectiveScale: Float
+        val emptyWidth: Int
 
-        when (oneHanded) {
-            OneHandedMode.OFF -> {
-                shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                shellLp.gravity = Gravity.BOTTOM
-            }
-            OneHandedMode.LEFT -> {
-                shellLp.width = shellWidth
-                shellLp.gravity = Gravity.BOTTOM or Gravity.START
-            }
-            OneHandedMode.RIGHT -> {
-                shellLp.width = shellWidth
-                shellLp.gravity = Gravity.BOTTOM or Gravity.END
-            }
+        if (oneHanded == OneHandedMode.OFF) {
+            effectiveScale = 1f
+            emptyWidth = 0
+            shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            shellLp.gravity = Gravity.BOTTOM
+        } else {
+            val desiredScale = prefs.oneHandedScale / 100f
+            val rawShellWidth = (widthPx * desiredScale).toInt()
+            emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(dp(40))
+            val shellWidth = (widthPx - emptyWidth).coerceAtLeast(dp(180))
+            effectiveScale = (shellWidth.toFloat() / widthPx.coerceAtLeast(1).toFloat()).coerceIn(0.5f, 1f)
+            shellLp.width = shellWidth
+            shellLp.gravity = Gravity.BOTTOM or if (oneHanded == OneHandedMode.LEFT) Gravity.START else Gravity.END
         }
-        imeShell.layoutParams = shellLp
+        scaledImeContainer.unscaledWidthPx = widthPx
+        scaledImeContainer.contentScale = effectiveScale
+        scaledImeContainer.layoutParams = shellLp
         oneHandedSidePanel.bind(
             mode = oneHanded,
             emptyWidthPx = emptyWidth,
@@ -1166,22 +1174,25 @@ class GodanistImeService : InputMethodService(),
         }
         candidateBar.layoutParams = barLp
         keyboardContainer.layoutParams = kbdLp
+        if (::scaledImeContainer.isInitialized) {
+            scaledImeContainer.requestLayout()
+        }
         if (::oneHandedSidePanel.isInitialized) {
-            val totalHeight = (if (candidateBar.isVisible) barLp.height else 0) +
+            val unscaledTotalHeight = (if (candidateBar.isVisible) barLp.height else 0) +
                 (if (keyboardContainer.isVisible) kbdLp.height else 0)
-            oneHandedSidePanel.updateHeightIfVisible(totalHeight)
+            val visualTotalHeight = if (::scaledImeContainer.isInitialized) {
+                (unscaledTotalHeight * scaledImeContainer.contentScale).roundToInt()
+            } else {
+                unscaledTotalHeight
+            }
+            oneHandedSidePanel.updateHeightIfVisible(visualTotalHeight)
         }
     }
 
     private fun keyboardHeightPx(): Int {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val baseDp = if (isLandscape) 176 else 250
-        val basePx = dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
-        return if (prefs.oneHandedMode != OneHandedMode.OFF) {
-            (basePx * (prefs.oneHandedScale / 100f)).toInt()
-        } else {
-            basePx
-        }
+        return dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
     }
 
     private fun resolveCurrentPalette(): GboardDefaultPalette.Palette {

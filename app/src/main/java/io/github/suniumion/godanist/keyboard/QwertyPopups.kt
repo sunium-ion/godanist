@@ -26,6 +26,9 @@ internal class QwertyPopupController(
     private var accentVariants: List<Char> = emptyList()
     private var accentSelectedIndex: Int = 0
     private var accentPopupLeftInView: Float = 0f
+    private var accentPopupScale: Float = 1f
+    private var accentPadPx: Float = 0f
+    private var accentCellWPx: Float = 1f
 
     private val popupLabel = TextView(context).apply {
         gravity = Gravity.CENTER
@@ -86,15 +89,21 @@ internal class QwertyPopupController(
 
     fun showKeyPopup(anchor: View, label: String, showPopup: Boolean) {
         if (!showPopup || !anchor.isAttachedToWindow || !hostView.isAttachedToWindow) return
+        val scale = effectiveScale(anchor)
         popupLabel.text = label
-        val pw = maxOf(anchor.width, dp(44f).toInt())
-        val ph = dp(48f).toInt()
+        popupLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * scale)
+        popupBg.cornerRadius = dp(18f) * scale
+        val anchorVisualW = (anchor.width * scale).toInt()
+        val hostVisualW = (hostView.width * scale).toInt()
+        val pw = maxOf(anchorVisualW, (dp(44f) * scale).toInt())
+        val ph = (dp(48f) * scale).toInt()
         anchor.getLocationInWindow(anchorLocation)
         hostView.getLocationInWindow(rootLocation)
-        val minX = rootLocation[0] + dp(2f).toInt()
-        val maxX = rootLocation[0] + hostView.width - pw - dp(2f).toInt()
-        val x = (anchorLocation[0] + (anchor.width - pw) / 2).coerceIn(minX, maxOf(minX, maxX))
-        val y = anchorLocation[1] - ph - dp(6f).toInt()
+        val marginX = (dp(2f) * scale).toInt()
+        val minX = rootLocation[0] + marginX
+        val maxX = rootLocation[0] + hostVisualW - pw - marginX
+        val x = (anchorLocation[0] + (anchorVisualW - pw) / 2).coerceIn(minX, maxOf(minX, maxX))
+        val y = anchorLocation[1] - ph - (dp(6f) * scale).toInt()
 
         if (popupWindow.isShowing) {
             popupWindow.update(x, y, pw, ph)
@@ -114,13 +123,18 @@ internal class QwertyPopupController(
         if (popupWindow.isShowing) {
             runCatching { popupWindow.dismiss() }
         }
+        val scale = effectiveScale(anchor)
+        accentPopupScale = scale
         isInAccentPicker = true
         accentVariants = variants
         accentSelectedIndex = 0
 
-        val pad = dp(4f).toInt()
-        val cellW = dp(38f).toInt()
-        val cellH = dp(38f).toInt()
+        val pad = (dp(4f) * scale).toInt().coerceAtLeast(1)
+        val cellW = (dp(38f) * scale).toInt().coerceAtLeast(1)
+        val cellH = (dp(38f) * scale).toInt().coerceAtLeast(1)
+        accentPadPx = pad.toFloat()
+        accentCellWPx = cellW.toFloat()
+        accentPopupBg.cornerRadius = dp(14f) * scale
         accentContainer.setPadding(pad, pad, pad, pad)
         accentContainer.removeAllViews()
         accentCellViews.clear()
@@ -128,7 +142,7 @@ internal class QwertyPopupController(
             val tv = TextView(context).apply {
                 text = ch.toString()
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f * scale)
                 includeFontPadding = false
             }
             accentCellViews += tv
@@ -137,13 +151,16 @@ internal class QwertyPopupController(
         refreshAccentCellStyles()
 
         val totalW = pad * 2 + cellW * variants.size
-        val totalH = dp(46f).toInt()
+        val totalH = (dp(46f) * scale).toInt().coerceAtLeast(1)
+        val anchorVisualW = (anchor.width * scale).toInt()
+        val hostVisualW = (hostView.width * scale).toInt()
         anchor.getLocationInWindow(anchorLocation)
         hostView.getLocationInWindow(rootLocation)
-        val minX = rootLocation[0] + dp(4f).toInt()
-        val maxX = rootLocation[0] + hostView.width - totalW - dp(4f).toInt()
-        val x = (anchorLocation[0] + (anchor.width - totalW) / 2).coerceIn(minX, maxOf(minX, maxX))
-        val y = anchorLocation[1] - totalH - dp(6f).toInt()
+        val marginX = (dp(4f) * scale).toInt()
+        val minX = rootLocation[0] + marginX
+        val maxX = rootLocation[0] + hostVisualW - totalW - marginX
+        val x = (anchorLocation[0] + (anchorVisualW - totalW) / 2).coerceIn(minX, maxOf(minX, maxX))
+        val y = anchorLocation[1] - totalH - (dp(6f) * scale).toInt()
         accentPopupLeftInView = (x - rootLocation[0]).toFloat()
 
         if (accentPopupWindow.isShowing) {
@@ -157,9 +174,10 @@ internal class QwertyPopupController(
 
     fun updateAccentSelectionForX(xInHost: Float): Boolean {
         if (!isInAccentPicker || accentVariants.isEmpty()) return false
-        val pad = dp(4f)
-        val cellW = dp(38f)
-        val newIdx = ((xInHost - accentPopupLeftInView - pad) / cellW).toInt().coerceIn(0, accentVariants.lastIndex)
+        val xScaled = xInHost * accentPopupScale
+        val newIdx = ((xScaled - accentPopupLeftInView - accentPadPx) / accentCellWPx)
+            .toInt()
+            .coerceIn(0, accentVariants.lastIndex)
         if (newIdx != accentSelectedIndex) {
             accentSelectedIndex = newIdx
             refreshAccentCellStyles()
@@ -216,13 +234,23 @@ internal class QwertyPopupController(
             tv.typeface = if (selected) boldTf else baseTf
             tv.background = if (selected) {
                 GradientDrawable().apply {
-                    cornerRadius = dp(10f)
+                    cornerRadius = dp(10f) * accentPopupScale
                     setColor(palette.candidateHighlight)
                 }
             } else {
                 null
             }
         }
+    }
+
+    private fun effectiveScale(view: View): Float {
+        var scale = 1f
+        var cur: View? = view
+        while (cur != null) {
+            scale *= cur.scaleX
+            cur = cur.parent as? View
+        }
+        return scale.coerceIn(0.25f, 2f)
     }
 
     private fun dp(value: Float): Float = value * hostView.resources.displayMetrics.density
