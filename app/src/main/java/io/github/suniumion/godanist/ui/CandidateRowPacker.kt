@@ -82,7 +82,7 @@ internal object CandidateRowPacker {
             }
 
             if (sumNat <= avail) {
-                return buildSlackRow(metrics, start, k, avail, sumNat, isLastRow, dp)
+                return buildSlackRow(metrics, start, k, avail, sumNat, isLastRow)
             }
 
             return buildSqueezedRow(metrics, start, k, avail, sumNat, sumMin, minPad)
@@ -139,13 +139,15 @@ internal object CandidateRowPacker {
         avail: Int,
         sumNat: Int,
         isLastRow: Boolean,
-        dp: (Int) -> Int,
     ): FitResult {
-        val slack = avail - sumNat
         val widths = IntArray(k)
-        if (isLastRow && k == 1 && slack > avail * 0.5) {
-            widths[0] = (metrics[start].natW + dp(20)).coerceAtMost(avail)
+        val penalty = if (isLastRow) {
+            for (j in 0 until k) {
+                widths[j] = metrics[start + j].natW
+            }
+            12.0
         } else {
+            val slack = avail - sumNat
             val perCell = slack / k
             var rem = slack % k
             for (j in 0 until k) {
@@ -157,10 +159,9 @@ internal object CandidateRowPacker {
                 }
                 widths[j] = metrics[start + j].natW + extra
             }
+            val slackRatio = slack.toDouble() / avail.toDouble()
+            (slackRatio * 10.0).pow(2) + 12.0
         }
-        val slackRatio = slack.toDouble() / avail.toDouble()
-        val slackWeight = if (isLastRow) 4.0 else 10.0
-        val penalty = (slackRatio * slackWeight).pow(2) + 12.0
         val cells = (0 until k).map { j ->
             val m = metrics[start + j]
             CandidateBarView.PackedCell(m.index, m.item, widths[j], 1.0f)

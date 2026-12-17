@@ -30,15 +30,33 @@ class CandidateBarRowPackingTest {
         )
 
         assertTrue("Expected at least 2 rows, got ${rows.size}", rows.size >= 2)
-        // Row 0 sum of cells + dividers equals fullWidth - reserve
+        // Non-last Row 0 justifies to fullWidth - reserve
         val row0Sum = rows[0].sumOf { it.widthPx } + (rows[0].size - 1) * divW
         assertEquals(fullWidth - reserve, row0Sum)
 
-        // Row 1 (when not 1-item tail) sum equals fullWidth
-        if (rows[1].size >= 2) {
-            val row1Sum = rows[1].sumOf { it.widthPx } + (rows[1].size - 1) * divW
-            assertEquals(fullWidth, row1Sum)
+        // Intermediate non-last rows (if any) justify to fullWidth
+        for (i in 1 until rows.lastIndex) {
+            val rowSum = rows[i].sumOf { it.widthPx } + (rows[i].size - 1) * divW
+            assertEquals(fullWidth, rowSum)
         }
+
+        // Last row is left-aligned at natural widths (not stretched to fullWidth)
+        val lastRow = rows.last()
+        val lastRowSum = lastRow.sumOf { it.widthPx } + (lastRow.size - 1) * divW
+        assertTrue("Expected last row left-aligned (< $fullWidth), got $lastRowSum", lastRowSum < fullWidth)
+        assertTrue(lastRow.all { it.textScaleX == 1.0f })
+
+        // Single row of short candidates also stays left-aligned at natural widths
+        val singleShortRow = CandidateBarView.packIntoJustifiedRows(
+            candidates = listOf(MozcCandidateItem(0, "あ"), MozcCandidateItem(1, "い")),
+            fullWidthPx = fullWidth,
+            firstRowRightReservePx = reserve,
+            measureTextWidth = { it.length * 16f },
+            dp = { it },
+        )
+        assertEquals(1, singleShortRow.size)
+        val singleRowSum = singleShortRow[0].sumOf { it.widthPx } + divW
+        assertTrue("Expected single short row not stretched (< ${fullWidth - reserve}), got $singleRowSum", singleRowSum < fullWidth - reserve)
 
         // Very long single candidate gets 長体 (textScaleX < 1f) to fit within row width
         val longOnly = CandidateBarView.packIntoJustifiedRows(
