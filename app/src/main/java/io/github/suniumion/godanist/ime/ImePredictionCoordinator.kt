@@ -42,16 +42,17 @@ internal class ImePredictionCoordinator {
         items: List<MozcCandidateItem>,
         otpAutoFillEnabled: Boolean,
         hasPreedit: Boolean,
+        otpLabel: String = "認証コード",
     ): List<MozcCandidateItem> {
         if (!otpAutoFillEnabled || hasPreedit) return items
         val entry = OtpNotificationStore.current() ?: return items
         val otpItem = MozcCandidateItem(
             id = -3000,
             value = entry.code,
-            description = "認証コード",
+            description = otpLabel,
             isOtpCandidate = true,
         )
-        return listOf(otpItem) + items
+        return listOf(otpItem) + items.filterNot { it.value == entry.code }
     }
 
     fun enrichWithNextWordPredictions(
@@ -80,10 +81,10 @@ internal class ImePredictionCoordinator {
         } else {
             ""
         }
-        val highSpecLearned = learnedAll.filter {
-            it.key == twoTokenKey || (lastCommittedToken.isNotEmpty() && it.key.length > lastCommittedToken.length)
+        val (highSpecLearned, otherLearned) = learnedAll.partition {
+            (twoTokenKey.isNotEmpty() && it.key == twoTokenKey) ||
+                (lastCommittedToken.isNotEmpty() && it.key.length > lastCommittedToken.length)
         }
-        val otherLearned = learnedAll.filterNot { it in highSpecLearned }
         val general = GeneralNextWordPredictor.predict(preceding)
 
         val maxCandidates = 18
@@ -129,6 +130,7 @@ internal class ImePredictionCoordinator {
         useHistory: Boolean,
         otpAutoFillEnabled: Boolean,
         hasPreedit: Boolean,
+        otpLabel: String = "認証コード",
     ): List<MozcCandidateItem> {
         val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
         if (after.isNotEmpty() && after[0].isLetter()) {
@@ -137,7 +139,7 @@ internal class ImePredictionCoordinator {
         val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         val prefix = EnglishWordPredictor.extractTrailingWord(before)
         if (prefix.isEmpty()) {
-            return prependOtpIfAvailable(emptyList(), otpAutoFillEnabled, hasPreedit)
+            return prependOtpIfAvailable(emptyList(), otpAutoFillEnabled, hasPreedit, otpLabel)
         }
         val predictions = englishPredictor.predict(
             prefix = prefix,
@@ -152,6 +154,6 @@ internal class ImePredictionCoordinator {
                 learnedHistoryKey = if (pred.fromHistory) pred.word else null,
             )
         }
-        return prependOtpIfAvailable(items, otpAutoFillEnabled, hasPreedit)
+        return prependOtpIfAvailable(items, otpAutoFillEnabled, hasPreedit, otpLabel)
     }
 }

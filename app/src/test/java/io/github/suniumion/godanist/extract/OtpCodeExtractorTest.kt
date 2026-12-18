@@ -1,5 +1,6 @@
 package io.github.suniumion.godanist.extract
 
+import io.github.suniumion.godanist.otp.OtpNotificationStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -48,5 +49,28 @@ class OtpCodeExtractorTest {
         assertNull(OtpCodeExtractor.extract("予定", "2026年12月11日の確認です"))
         assertNull(OtpCodeExtractor.extract("Shopping", "Order 123456 barcode scanned"))
         assertNull(OtpCodeExtractor.extract("News", "Public opinion poll 2026 results"))
+        assertNull(OtpCodeExtractor.extract("Alert", "Error code 4040 occurred"))
+        assertNull(OtpCodeExtractor.extract("Sale", "Use coupon code 2026 at checkout"))
+        assertNull(OtpCodeExtractor.extract("Address", "Zip code 12345"))
+    }
+
+    @Test
+    fun extractsSeparatedSixDigitOtpAndDismissesByNotificationKey() {
+        assertEquals(
+            "123456",
+            OtpCodeExtractor.extract("Auth", "Your verification code is 123-456."),
+        )
+        assertEquals(
+            "654321",
+            OtpCodeExtractor.extract("認証", "確認コード: 654 321"),
+        )
+
+        OtpNotificationStore.consume()
+        OtpNotificationStore.offer(code = "123456", sourcePackage = "com.example.sms", notificationKey = "key-1")
+        assertEquals("123456", OtpNotificationStore.current()?.code)
+        OtpNotificationStore.dismissByNotificationKey("other-key")
+        assertEquals("123456", OtpNotificationStore.current()?.code)
+        OtpNotificationStore.dismissByNotificationKey("key-1")
+        assertNull(OtpNotificationStore.current())
     }
 }

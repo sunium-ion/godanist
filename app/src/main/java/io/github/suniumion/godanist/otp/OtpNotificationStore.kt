@@ -14,9 +14,12 @@ object OtpNotificationStore {
         val code: String,
         val sourcePackage: String?,
         val receivedAtMs: Long,
+        val notificationKey: String? = null,
     )
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        runCatching { Looper.getMainLooper() }.getOrNull()?.let { Handler(it) }
+    }
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     @Volatile
@@ -26,10 +29,16 @@ object OtpNotificationStore {
     fun offer(
         code: String,
         sourcePackage: String?,
+        notificationKey: String? = null,
         nowMs: Long = System.currentTimeMillis(),
     ) {
         if (code.isBlank()) return
-        latestEntry = OtpEntry(code = code, sourcePackage = sourcePackage, receivedAtMs = nowMs)
+        latestEntry = OtpEntry(
+            code = code,
+            sourcePackage = sourcePackage,
+            receivedAtMs = nowMs,
+            notificationKey = notificationKey,
+        )
         notifyListeners()
     }
 
@@ -41,6 +50,14 @@ object OtpNotificationStore {
             return null
         }
         return entry
+    }
+
+    @Synchronized
+    fun dismissByNotificationKey(notificationKey: String) {
+        if (latestEntry?.notificationKey == notificationKey) {
+            latestEntry = null
+            notifyListeners()
+        }
     }
 
     @Synchronized
@@ -60,10 +77,12 @@ object OtpNotificationStore {
     }
 
     private fun notifyListeners() {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+        if (listeners.isEmpty()) return
+        val handler = mainHandler
+        if (handler == null || Looper.myLooper() == handler.looper) {
             listeners.forEach { it() }
         } else {
-            mainHandler.post { listeners.forEach { it() } }
+            handler.post { listeners.forEach { it() } }
         }
     }
 }

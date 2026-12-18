@@ -81,12 +81,13 @@ class ClipboardHistoryStore(
         if (rawText.isBlank()) return false
         val text = if (rawText.length > MAX_ENTRY_CHARS) rawText.take(MAX_ENTRY_CHARS) else rawText
 
-        val currentTop = getEntries().firstOrNull { !it.pinned }
+        val entries = getEntries()
+        val currentTop = entries.firstOrNull { !it.pinned }
         if (currentTop?.text == text) return false
-        val alreadyPinned = getEntries().any { it.pinned && it.text == text }
-        if (alreadyPinned && getEntries().firstOrNull()?.text == text) return false
+        val firstEntry = entries.firstOrNull()
+        if (firstEntry != null && firstEntry.pinned && firstEntry.text == text) return false
 
-        return record(text)
+        return recordWithEntries(text, extractEntities = true, existingList = entries)
     }
 
     fun getEntries(): List<ClipboardEntry> {
@@ -137,8 +138,15 @@ class ClipboardHistoryStore(
     }
 
     fun record(text: String, extractEntities: Boolean = true): Boolean {
-        if (text.isBlank()) return false
-        val existingList = getEntries()
+        if (!recordingEnabled || text.isBlank()) return false
+        return recordWithEntries(text, extractEntities, getEntries())
+    }
+
+    private fun recordWithEntries(
+        text: String,
+        extractEntities: Boolean,
+        existingList: List<ClipboardEntry>,
+    ): Boolean {
         val existingByText = existingList.associateBy { it.text }
         val textsToRecord = buildList {
             add(text)

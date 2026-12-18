@@ -95,6 +95,7 @@
     <string name="candidate_delete_confirm">「%1$s」を学習履歴から削除しますか？</string>
     <string name="candidate_expand">候補一覧を開く</string>
     <string name="candidate_collapse">候補一覧を閉じる</string>
+    <string name="candidate_otp_label">認証コード</string>
     <string name="toolbar_settings">設定</string>
     <string name="toolbar_theme">テーマ切替</string>
     <string name="toolbar_one_handed">片手モード</string>

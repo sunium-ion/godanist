@@ -46,7 +46,12 @@ internal object CandidateRowPacker {
         val nSlots = standardSlotCount(fullWidthPx, dp)
         val totalHalfUnits = nSlots * 2
         val halfSlotW = fullWidthPx.toFloat() / totalHalfUnits.toFloat()
-        val row0Cap = if (firstRowRightReservePx > 0) (totalHalfUnits - 2).coerceAtLeast(2) else totalHalfUnits
+        val reservedHalfUnits = if (firstRowRightReservePx > 0) {
+            (firstRowRightReservePx.toFloat() / halfSlotW).roundToInt().coerceIn(1, (totalHalfUnits - 2).coerceAtLeast(1))
+        } else {
+            0
+        }
+        val row0Cap = (totalHalfUnits - reservedHalfUnits).coerceAtLeast(2)
         val rowRestCap = totalHalfUnits
 
         val divW = dp(1).coerceAtLeast(1)

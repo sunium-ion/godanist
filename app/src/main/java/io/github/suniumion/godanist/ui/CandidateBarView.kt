@@ -76,6 +76,7 @@ class CandidateBarView @JvmOverloads constructor(
     private var onClipboardSuggestionSelect: (String) -> Unit = {}
     private var onClipboardSuggestionDismiss: () -> Unit = {}
 
+    // Intentionally bold so width estimation acts as a safe upper bound when a candidate becomes focused/bold.
     private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15.5f, resources.displayMetrics)

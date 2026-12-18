@@ -123,6 +123,7 @@ class ClipboardHistoryStoreTest {
 
         store.recordingEnabled = false
         assertFalse(store.syncFromSystemClipboard())
+        assertFalse(store.record("should-not-record"))
 
         store.clearUnpinned()
         assertEquals(listOf("pinned-item"), store.getEntries().map { it.text })

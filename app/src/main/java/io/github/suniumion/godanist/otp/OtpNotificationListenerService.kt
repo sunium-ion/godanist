@@ -24,7 +24,15 @@ class OtpNotificationListenerService : NotificationListenerService() {
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
 
         val code = OtpCodeExtractor.extract(title, text, bigText, subText) ?: return
-        OtpNotificationStore.offer(code = code, sourcePackage = sbn.packageName)
+        OtpNotificationStore.offer(
+            code = code,
+            sourcePackage = sbn.packageName,
+            notificationKey = sbn.key,
+        )
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let(OtpNotificationStore::dismissByNotificationKey)
     }
 
     companion object {

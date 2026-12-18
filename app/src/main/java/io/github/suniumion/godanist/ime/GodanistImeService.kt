@@ -113,6 +113,7 @@ class GodanistImeService : InputMethodService(),
     private val editorSync = ImeEditorSync()
     private val predictionCoordinator = ImePredictionCoordinator()
     private val inlineAutofill = ImeInlineAutofillController()
+    private val clipboardInlineController = ImeClipboardInlineController()
     private val selectionController = ImeTextSelectionController()
     private val clipboardEditController = ImeClipboardEditController(editorSync)
     private val deleteDialog = ImeCandidateDeleteDialog()
@@ -121,8 +122,6 @@ class GodanistImeService : InputMethodService(),
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastActionWasEnglish12KeyChar: Boolean = false
     private var isTemporaryIncognito: Boolean = false
-    private var pendingClipboardSuggestions: List<String> = emptyList()
-    private var pendingClipboardAtMs: Long = 0L
 
     private val otpStoreListener: () -> Unit = {
         if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
@@ -158,7 +157,16 @@ class GodanistImeService : InputMethodService(),
             }
             onRecorded = { recordedTexts ->
                 mainHandler.post {
-                    offerClipboardInlineSuggestions(recordedTexts)
+                    clipboardInlineController.offer(
+                        texts = recordedTexts,
+                        isIncognito = isEffectiveIncognito(),
+                        candidateBar = if (::candidateBar.isInitialized) candidateBar else null,
+                        onSelect = { text ->
+                            performKeyFeedback()
+                            commitLiteralText(text)
+                        },
+                        onDismissFeedback = ::performKeyFeedback,
+                    )
                 }
             }
             if (clipboardEnabled) {
@@ -1418,12 +1426,18 @@ class GodanistImeService : InputMethodService(),
             useHistory = prefs.learningEnabled && !isEffectiveIncognito(),
             otpAutoFillEnabled = prefs.otpAutoFillEnabled,
             hasPreedit = editorSync.hasPreeditInEditor,
+            otpLabel = getString(R.string.candidate_otp_label),
         )
         candidateBar.submitCandidates(items, focusedIndex = -1)
     }
 
     private fun prependOtpCandidateIfAvailable(items: List<MozcCandidateItem>): List<MozcCandidateItem> =
-        predictionCoordinator.prependOtpIfAvailable(items, prefs.otpAutoFillEnabled, editorSync.hasPreeditInEditor)
+        predictionCoordinator.prependOtpIfAvailable(
+            items = items,
+            otpAutoFillEnabled = prefs.otpAutoFillEnabled,
+            hasPreedit = editorSync.hasPreeditInEditor,
+            otpLabel = getString(R.string.candidate_otp_label),
+        )
 
     private fun commitOtpCandidate(code: String) {
         commitLiteralText(code)
@@ -1465,43 +1479,15 @@ class GodanistImeService : InputMethodService(),
     private fun matchParentParams(): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
-    private fun offerClipboardInlineSuggestions(texts: List<String>) {
-        if (texts.isEmpty() || isEffectiveIncognito()) return
-        pendingClipboardSuggestions = texts
-        pendingClipboardAtMs = System.currentTimeMillis()
-        refreshClipboardInlineSuggestions()
-    }
-
     private fun refreshClipboardInlineSuggestions() {
-        if (!::candidateBar.isInitialized) return
-        val expired = System.currentTimeMillis() - pendingClipboardAtMs > CLIPBOARD_INLINE_TTL_MS
-        if (pendingClipboardSuggestions.isEmpty() || isEffectiveIncognito() || expired) {
-            pendingClipboardSuggestions = emptyList()
-            candidateBar.clearClipboardSuggestions()
-            return
-        }
-        candidateBar.setClipboardSuggestions(
-            texts = pendingClipboardSuggestions,
+        clipboardInlineController.refresh(
+            isIncognito = isEffectiveIncognito(),
+            candidateBar = if (::candidateBar.isInitialized) candidateBar else null,
             onSelect = { text ->
                 performKeyFeedback()
                 commitLiteralText(text)
-                clearClipboardInlineSuggestions()
             },
-            onDismiss = {
-                performKeyFeedback()
-                clearClipboardInlineSuggestions()
-            },
+            onDismissFeedback = ::performKeyFeedback,
         )
-    }
-
-    private fun clearClipboardInlineSuggestions() {
-        pendingClipboardSuggestions = emptyList()
-        if (::candidateBar.isInitialized) {
-            candidateBar.clearClipboardSuggestions()
-        }
-    }
-
-    companion object {
-        private const val CLIPBOARD_INLINE_TTL_MS = 2 * 60 * 1000L
     }
 }
