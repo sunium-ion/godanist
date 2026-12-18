@@ -83,6 +83,27 @@ class GodanKeyboardView @JvmOverloads constructor(
 
     var longPressTimeoutMs: Long = 300L
     var flickSensitivityValue: Int = 100
+    var punctuationCommaText: String = "、"
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.punctuationCommaText = value }
+            }
+        }
+    var punctuationPeriodText: String = "。"
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.punctuationPeriodText = value }
+            }
+        }
+    var symbolSlashText: String = "・"
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.symbolSlashText = value }
+            }
+        }
     var inputAllowed: () -> Boolean = { true }
 
     var onCode: (String) -> Unit = {}
@@ -492,7 +513,7 @@ class GodanKeyboardView @JvmOverloads constructor(
         val text = if (key.spec.isDynamicGlobeMod && activeDirection == GodanDirection.CENTER) {
             "゛゜"
         } else {
-            slot.popup
+            mapLiteralText(slot.popup)
         }
         popup.show(key, text, activeDirection != GodanDirection.CENTER)
     }
@@ -522,7 +543,7 @@ class GodanKeyboardView @JvmOverloads constructor(
         val slot = key.spec.slotFor(dir) ?: key.spec.center
         when (val action = slot.action) {
             is GodanSlotAction.Code -> onCode(action.code)
-            is GodanSlotAction.Literal -> onLiteral(action.text)
+            is GodanSlotAction.Literal -> onLiteral(mapLiteralText(action.text))
             is GodanSlotAction.Command -> onCommand(action.command)
             GodanSlotAction.DynamicGlobeOrModifier -> {
                 if (hasComposingText) {
@@ -536,6 +557,13 @@ class GodanKeyboardView @JvmOverloads constructor(
 
     fun cancelInput() {
         clearActiveKeyState()
+    }
+
+    private fun mapLiteralText(text: String): String = when (text) {
+        "、" -> punctuationCommaText
+        "。" -> punctuationPeriodText
+        "・" -> symbolSlashText
+        else -> text
     }
 
     private fun clearActiveKeyState() {

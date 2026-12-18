@@ -42,6 +42,7 @@ internal interface ImeCommandHost {
     fun clearCandidates()
     fun cycleFlickShift()
     fun syncTextEditingSelectionActive()
+    fun performReconvert()
 }
 
 internal class ImeCommandRouter(private val host: ImeCommandHost) {
@@ -162,6 +163,10 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
             }
             TextEditingCommand.PASTE -> sc.paste(host.context, ic, host.editorSync)
             TextEditingCommand.UNDO -> sc.undo(ic)
+            TextEditingCommand.RECONVERT -> {
+                host.performReconvert()
+                return
+            }
         }
         host.syncTextEditingSelectionActive()
     }

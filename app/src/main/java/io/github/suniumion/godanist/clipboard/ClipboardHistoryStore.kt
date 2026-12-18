@@ -242,6 +242,30 @@ class ClipboardHistoryStore(
         onChanged()
     }
 
+    fun restorePinnedEntries(pinnedEntries: List<ClipboardEntry>) {
+        if (pinnedEntries.isEmpty()) return
+        val existing = getEntries()
+        val existingByText = existing.associateBy { it.text }
+        val normalizedIncoming = pinnedEntries
+            .filter { it.text.isNotBlank() }
+            .map { entry ->
+                val clipped = if (entry.text.length > MAX_ENTRY_CHARS) entry.text.take(MAX_ENTRY_CHARS) else entry.text
+                val match = existingByText[clipped]
+                ClipboardEntry(
+                    id = match?.id ?: entry.id,
+                    text = clipped,
+                    timestampMs = entry.timestampMs,
+                    pinned = true,
+                )
+            }
+            .distinctBy { it.text }
+        val incomingTextSet = normalizedIncoming.map { it.text }.toHashSet()
+        val remaining = existing.filterNot { it.text in incomingTextSet }
+        val combined = sortPinnedFirst(normalizedIncoming + remaining).take(maxSize)
+        saveEntries(combined)
+        onChanged()
+    }
+
     private fun sortPinnedFirst(entries: List<ClipboardEntry>): List<ClipboardEntry> =
         entries.filter { it.pinned } + entries.filter { !it.pinned }
 

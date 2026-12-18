@@ -63,6 +63,14 @@
     <string name="settings_flick_guide_title">フリックガイド表示</string>
     <string name="settings_number_row_title">QWERTY 数字行を表示</string>
     <string name="settings_half_space_title">日本語入力時も半角スペースを使う</string>
+    <string name="settings_punctuation_style_title">句読点の種類</string>
+    <string name="settings_punctuation_touten_kuten">、。</string>
+    <string name="settings_punctuation_touten_period">、．</string>
+    <string name="settings_punctuation_comma_kuten">，。</string>
+    <string name="settings_punctuation_comma_period">，．</string>
+    <string name="settings_symbol_slash_style_title">中黒・スラッシュキー</string>
+    <string name="settings_symbol_middle_dot">・（中黒）</string>
+    <string name="settings_symbol_slash">／（スラッシュ）</string>
     <string name="settings_two_row_candidates_title">変換候補を2行で表示</string>
     <string name="settings_height_title">キーボードの高さ</string>
     <string name="settings_flick_sensitivity_title">フリック感度</string>
@@ -78,6 +86,15 @@
     <string name="settings_learning_clear_confirm">学習した変換履歴・次単語データをすべて消去しますか？</string>
     <string name="settings_learning_cleared">学習履歴を消去しました</string>
 
+    <string name="settings_section_backup">バックアップ</string>
+    <string name="settings_backup_export_title">設定・辞書をバックアップ</string>
+    <string name="settings_backup_export_summary">設定・ユーザー辞書・ピン留めクリップボードをファイルに保存</string>
+    <string name="settings_backup_import_title">バックアップから復元</string>
+    <string name="settings_backup_import_summary">保存したファイルから設定・ユーザー辞書を復元</string>
+    <string name="settings_backup_exported">バックアップを保存しました</string>
+    <string name="settings_backup_export_failed">バックアップの保存に失敗しました</string>
+    <string name="settings_backup_imported">バックアップを復元しました</string>
+    <string name="settings_backup_import_failed">バックアップの復元に失敗しました</string>
     <string name="settings_section_about">アプリとライセンス</string>
     <string name="settings_licenses_title">オープンソースライセンス</string>
     <string name="settings_licenses_summary">Godanist (MIT), Mozc (BSD-3-Clause), SudachiDict (Apache-2.0), Inter (OFL-1.1), libphonenumber (Apache-2.0), autolink-java (MIT)</string>

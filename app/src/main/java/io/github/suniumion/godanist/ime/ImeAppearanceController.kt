@@ -74,6 +74,9 @@ internal class ImeAppearanceController {
         targets.candidateBar.setIncognitoActive(isTemporaryIncognito)
         targets.candidateBar.setTwoRowMode(prefs.twoRowCandidates)
 
+        val punct = prefs.punctuationStyle
+        val symbolSlash = prefs.symbolSlashStyle
+
         targets.godanView.setPalette(palette)
         targets.godanView.setKeyboardFont(font)
         targets.godanView.layoutStyle = prefs.godanLayoutStyle
@@ -82,6 +85,9 @@ internal class ImeAppearanceController {
         targets.godanView.showKeyBorders = prefs.showKeyBorders
         targets.godanView.useHalfWidthSpace = prefs.useHalfWidthSpace
         targets.godanView.flickSensitivityValue = prefs.flickSensitivity
+        targets.godanView.punctuationCommaText = punct.commaText
+        targets.godanView.punctuationPeriodText = punct.periodText
+        targets.godanView.symbolSlashText = symbolSlash.symbolText
 
         targets.flickView.setPalette(palette)
         targets.flickView.setKeyboardFont(font)
@@ -90,6 +96,8 @@ internal class ImeAppearanceController {
         targets.flickView.showKeyBorders = prefs.showKeyBorders
         targets.flickView.useHalfWidthSpace = prefs.useHalfWidthSpace
         targets.flickView.flickSensitivityValue = prefs.flickSensitivity
+        targets.flickView.punctuationCommaText = punct.commaText
+        targets.flickView.punctuationPeriodText = punct.periodText
 
         targets.qwertyView.setPalette(palette)
         targets.qwertyView.setKeyboardFont(font)
@@ -97,6 +105,8 @@ internal class ImeAppearanceController {
         targets.qwertyView.showNumberRow = prefs.showQwertyNumberRow
         targets.qwertyView.showKeyBorders = prefs.showKeyBorders
         targets.qwertyView.flickSensitivityValue = prefs.flickSensitivity
+        targets.qwertyView.punctuationCommaText = punct.commaText
+        targets.qwertyView.punctuationPeriodText = punct.periodText
 
         targets.symbolView.setPalette(palette)
         targets.symbolView.setKeyboardFont(font)

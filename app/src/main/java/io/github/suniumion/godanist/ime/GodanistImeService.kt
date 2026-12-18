@@ -56,8 +56,11 @@ import io.github.suniumion.godanist.settings.EnglishKeyboardMode
 import io.github.suniumion.godanist.settings.JapaneseKeyboardMode
 import io.github.suniumion.godanist.settings.OneHandedMode
 import io.github.suniumion.godanist.settings.PreferencesRepository
+import io.github.suniumion.godanist.settings.PunctuationStyle
 import io.github.suniumion.godanist.settings.SettingsActivity
+import io.github.suniumion.godanist.settings.SymbolSlashStyle
 import io.github.suniumion.godanist.settings.ThemeMode
+import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardFontResolver
@@ -146,6 +149,7 @@ class GodanistImeService : InputMethodService(),
                     textEditingView.selectionActive = selectionController.isSelecting
                 }
             }
+            override fun performReconvert() = this@GodanistImeService.performReconvert()
         },
     )
 
@@ -911,6 +915,46 @@ class GodanistImeService : InputMethodService(),
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = composing
     }
 
+    private fun performReconvert() {
+        val ic = activeInputConnection() ?: return
+        finishAndResetComposition()
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val target: String
+        val hadSelection: Boolean
+        if (selected.isNotEmpty()) {
+            target = selected
+            hadSelection = true
+        } else {
+            val before = ic.getTextBeforeCursor(24, 0)?.toString().orEmpty()
+            target = extractTrailingReconvertClause(before)
+            hadSelection = false
+        }
+        if (target.isBlank()) return
+
+        if (hadSelection) {
+            ic.commitText("", 1)
+        } else {
+            ic.deleteSurroundingText(target.length, 0)
+        }
+        resetTransientInputState()
+        layerController.isJapaneseMode = true
+        syncLayerWithLanguageMode()
+        mozc.reconvert(target)
+    }
+
+    private fun extractTrailingReconvertClause(before: String): String {
+        if (before.isEmpty()) return ""
+        var i = before.length - 1
+        while (i >= 0) {
+            val ch = before[i]
+            if (ch.isWhitespace() || ch in "、。，．！？!?「」『』（）()[]【】・/／:：;；") {
+                break
+            }
+            i--
+        }
+        return before.substring(i + 1)
+    }
+
     private fun currentSpaceText(): String =
         if (layerController.isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " "
 
@@ -996,6 +1040,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun applyAllPreferences() {
+        syncMozcPunctuationAndSymbolConfig()
         val targets = buildAppearanceTargets() ?: return
         appearanceController.applyAllPreferences(
             context = this,
@@ -1006,6 +1051,21 @@ class GodanistImeService : InputMethodService(),
             isEffectiveIncognito = isEffectiveIncognito(),
             isTemporaryIncognito = isTemporaryIncognito,
         )
+    }
+
+    private fun syncMozcPunctuationAndSymbolConfig() {
+        if (!::mozc.isInitialized) return
+        val punctMethod = when (prefs.punctuationStyle) {
+            PunctuationStyle.TOUTEN_KUTEN -> Config.PunctuationMethod.TOUTEN_KUTEN
+            PunctuationStyle.TOUTEN_PERIOD -> Config.PunctuationMethod.TOUTEN_PERIOD
+            PunctuationStyle.COMMA_KUTEN -> Config.PunctuationMethod.COMMA_KUTEN
+            PunctuationStyle.COMMA_PERIOD -> Config.PunctuationMethod.COMMA_PERIOD
+        }
+        val symbolMethod = when (prefs.symbolSlashStyle) {
+            SymbolSlashStyle.MIDDLE_DOT -> Config.SymbolMethod.CORNER_BRACKET_MIDDLE_DOT
+            SymbolSlashStyle.SLASH -> Config.SymbolMethod.CORNER_BRACKET_SLASH
+        }
+        mozc.updatePunctuationAndSymbolConfig(punctMethod, symbolMethod)
     }
 
     private fun updateHeightsForExpansion(expanded: Boolean) {

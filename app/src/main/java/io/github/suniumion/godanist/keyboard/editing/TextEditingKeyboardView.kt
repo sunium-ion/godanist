@@ -66,6 +66,7 @@ class TextEditingKeyboardView @JvmOverloads constructor(
     private val bottomDivider: View
     private val bottomBar: LinearLayout
     private val backButton: TextView
+    private val reconvertButton: TextView
     private val backspaceButton: KeyboardActionKeyView
     private val enterButton: KeyboardActionKeyView
 
@@ -216,11 +217,29 @@ class TextEditingKeyboardView @JvmOverloads constructor(
         }
         bottomBar.addView(
             backButton,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1.3f).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            },
+        )
+        reconvertButton = TextView(context).apply {
+            text = "再変換"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                onInteraction()
+                onKeyTouchFeedback()
+                onCommand(TextEditingCommand.RECONVERT)
+            }
+        }
+        bottomBar.addView(
+            reconvertButton,
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1.4f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
             },
         )
-        bottomBar.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, 2.2f))
+        bottomBar.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, 0.9f))
 
         backspaceButton = KeyboardActionKeyView(context, isEnter = false, drawBackspaceBackground = true).apply {
             contentDescription = "Backspace"
@@ -275,6 +294,7 @@ class TextEditingKeyboardView @JvmOverloads constructor(
         titleView.typeface = Typeface.create(base, Typeface.BOLD)
         selectionBadge.typeface = Typeface.create(base, Typeface.BOLD)
         backButton.typeface = base
+        reconvertButton.typeface = base
         gridKeyViews.forEach { it.invalidate() }
     }
 
@@ -311,11 +331,19 @@ class TextEditingKeyboardView @JvmOverloads constructor(
         headerDivider.setBackgroundColor(palette.candidateDivider)
         bottomDivider.setBackgroundColor(palette.candidateDivider)
 
+        val actionNormal = if (showKeyBorders) palette.specialKey else 0x00000000
+        val actionRadius = dp(8).toFloat()
         backButton.setTextColor(palette.text)
         backButton.background = KeyboardViewUtils.roundedStateDrawable(
-            normalColor = if (showKeyBorders) palette.specialKey else 0x00000000,
+            normalColor = actionNormal,
             pressedColor = palette.specialKeyPressed,
-            radiusPx = dp(8).toFloat(),
+            radiusPx = actionRadius,
+        )
+        reconvertButton.setTextColor(palette.text)
+        reconvertButton.background = KeyboardViewUtils.roundedStateDrawable(
+            normalColor = actionNormal,
+            pressedColor = palette.specialKeyPressed,
+            radiusPx = actionRadius,
         )
         backspaceButton.palette = palette
         backspaceButton.showKeyBorders = showKeyBorders

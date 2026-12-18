@@ -85,7 +85,12 @@ internal class FlickKeyView(
         val customTf = state.customTypeface
         centerPaint.typeface = customTf ?: Typeface.SANS_SERIF
         val upperActive = spec.isLetterGroup && state.shiftState != FlickKeyboardView.ShiftState.OFF
-        val mainText = if (upperActive) spec.center.label.uppercase() else spec.center.label
+        val mainText = when {
+            upperActive -> spec.center.label.uppercase()
+            spec.center.label == "、" -> state.punctuationCommaText
+            spec.center.label == "。" -> state.punctuationPeriodText
+            else -> spec.center.label
+        }
         val subText = if (upperActive) spec.subHint.uppercase() else spec.subHint
 
         if (spec.isLetterGroup) {
@@ -210,7 +215,7 @@ internal class FlickKeyView(
         } else {
             ink
         }
-        if (mainText == "、" || mainText == "。") {
+        if (mainText == "、" || mainText == "。" || mainText == "，" || mainText == "．") {
             KeyboardKeyIcons.drawJapanesePunctuationFrame(
                 canvas = canvas,
                 cx = cx,
@@ -251,7 +256,12 @@ internal class FlickKeyView(
             } else {
                 customTf ?: Typeface.SANS_SERIF
             }
-            if (slot.label == "、" || slot.label == "。") {
+            val label = when (slot.label) {
+                "、" -> state.punctuationCommaText
+                "。" -> state.punctuationPeriodText
+                else -> slot.label
+            }
+            if (label == "、" || label == "。" || label == "，" || label == "．") {
                 val pillCy = baselineY - verticalCenterOffset
                 KeyboardKeyIcons.drawJapanesePunctuationFrame(
                     canvas = canvas,
@@ -264,7 +274,7 @@ internal class FlickKeyView(
                     path = iconPath,
                 )
             }
-            canvas.drawText(slot.label, x, baselineY, subPaint)
+            canvas.drawText(label, x, baselineY, subPaint)
         }
 
         val cx = rect.centerX()

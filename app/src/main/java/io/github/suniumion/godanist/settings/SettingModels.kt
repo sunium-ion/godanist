@@ -80,3 +80,32 @@ enum class ClipboardRetention(val prefValue: String, val durationMs: Long?) {
             entries.firstOrNull { it.prefValue == value } ?: TWENTY_FOUR_HOURS
     }
 }
+
+enum class PunctuationStyle(
+    val prefValue: String,
+    val commaText: String,
+    val periodText: String,
+) {
+    TOUTEN_KUTEN("touten_kuten", "、", "。"),
+    TOUTEN_PERIOD("touten_period", "、", "．"),
+    COMMA_KUTEN("comma_kuten", "，", "。"),
+    COMMA_PERIOD("comma_period", "，", "．");
+
+    companion object {
+        fun fromPref(value: String?): PunctuationStyle =
+            entries.firstOrNull { it.prefValue == value } ?: TOUTEN_KUTEN
+    }
+}
+
+enum class SymbolSlashStyle(
+    val prefValue: String,
+    val symbolText: String,
+) {
+    MIDDLE_DOT("middle_dot", "・"),
+    SLASH("slash", "／");
+
+    companion object {
+        fun fromPref(value: String?): SymbolSlashStyle =
+            entries.firstOrNull { it.prefValue == value } ?: MIDDLE_DOT
+    }
+}

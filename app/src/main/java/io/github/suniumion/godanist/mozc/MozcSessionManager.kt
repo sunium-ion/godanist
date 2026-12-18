@@ -35,6 +35,8 @@ class MozcSessionManager internal constructor(
     private var currentTable: SpecialRomanjiTable = SpecialRomanjiTable.GODAN_TO_HIRAGANA
     private var currentCompositionMode: CompositionMode = CompositionMode.HIRAGANA
     private var currentIncognito: Boolean = false
+    private var currentPunctuationMethod: Config.PunctuationMethod = Config.PunctuationMethod.TOUTEN_KUTEN
+    private var currentSymbolMethod: Config.SymbolMethod = Config.SymbolMethod.CORNER_BRACKET_MIDDLE_DOT
     private var lastPendingTailAscii: String = ""
     private var lastSegmentCount: Int = 0
     private var lastHighlightedSegmentIndex: Int = -1
@@ -114,6 +116,25 @@ class MozcSessionManager internal constructor(
                 applyConfigLocked()
             }
         }
+    }
+
+    fun updatePunctuationAndSymbolConfig(
+        punctuationMethod: Config.PunctuationMethod,
+        symbolMethod: Config.SymbolMethod,
+    ) {
+        executor.execute {
+            ensureSessionLocked()
+            if (currentPunctuationMethod != punctuationMethod || currentSymbolMethod != symbolMethod) {
+                currentPunctuationMethod = punctuationMethod
+                currentSymbolMethod = symbolMethod
+                applyConfigLocked()
+            }
+        }
+    }
+
+    fun reconvert(text: String) {
+        if (text.isEmpty()) return
+        dispatch { reconvertLocked(text) }
     }
 
     fun sendGodanCode(code: String, precedingText: String = "") {
@@ -367,6 +388,8 @@ class MozcSessionManager internal constructor(
             .setUseDictionarySuggest(true)
             .setUseHistorySuggest(!currentIncognito)
             .setUseEmojiConversion(true)
+            .setPunctuationMethod(currentPunctuationMethod)
+            .setSymbolMethod(currentSymbolMethod)
             .build()
 
         evalRawLocked(
@@ -529,6 +552,25 @@ class MozcSessionManager internal constructor(
                 ),
         )
         return toSnapshot(out, isNwpRequest = true)
+    }
+
+    private fun reconvertLocked(text: String): MozcUiSnapshot {
+        ensureSessionLocked()
+        if (currentCompositionMode != CompositionMode.HIRAGANA) {
+            setInputModeLocked(currentTable, CompositionMode.HIRAGANA)
+        }
+        val out = evalRawLocked(
+            Input.newBuilder()
+                .setType(Input.CommandType.SEND_COMMAND)
+                .setId(sessionId)
+                .setCommand(
+                    SessionCommand.newBuilder()
+                        .setType(SessionCommand.CommandType.CONVERT_REVERSE)
+                        .setText(text),
+                ),
+        )
+        val fallbackLiteral = if (!out.hasPreedit() && !out.hasResult()) text else null
+        return toSnapshot(out, unconsumedLiteralText = fallbackLiteral)
     }
 
     private fun sendUndoLocked(): MozcUiSnapshot {

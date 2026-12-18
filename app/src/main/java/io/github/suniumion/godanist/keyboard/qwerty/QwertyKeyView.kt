@@ -111,7 +111,13 @@ internal class QwertyKeyView(
                 state.mode == QwertyMode.ROMAJI_JAPANESE -> "日本語"
                 else -> "English"
             }
-            else -> QwertyLayoutCatalog.displayLabel(spec, state.mode, state.shiftState)
+            else -> QwertyLayoutCatalog.displayLabel(
+                spec,
+                state.mode,
+                state.shiftState,
+                state.punctuationCommaText,
+                state.punctuationPeriodText,
+            )
         }
 
         val customTf = state.customTypeface
@@ -120,11 +126,11 @@ internal class QwertyKeyView(
         textPaint.textSize = when {
             spec.isSpace -> sp(13f)
             cmd == QwertyCommand.SYMBOL_LAYER -> sp(16f)
-            displayText == "、" || displayText == "。" -> sp(20f)
+            displayText == "、" || displayText == "。" || displayText == "，" || displayText == "．" -> sp(20f)
             displayText.length >= 2 -> sp(14.5f)
             else -> sp(25f)
         }
-        if (displayText == "、" || displayText == "。") {
+        if (displayText == "、" || displayText == "。" || displayText == "，" || displayText == "．") {
             KeyboardKeyIcons.drawJapanesePunctuationFrame(
                 canvas = canvas,
                 cx = cx,

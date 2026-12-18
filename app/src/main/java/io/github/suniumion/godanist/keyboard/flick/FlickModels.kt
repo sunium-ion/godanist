@@ -72,6 +72,8 @@ internal class FlickRenderState(
     var useHalfWidthSpace: Boolean = false,
     var hasComposingText: Boolean = false,
     var enterAction: EnterAction = EnterAction.NEWLINE,
+    var punctuationCommaText: String = "、",
+    var punctuationPeriodText: String = "。",
 )
 
 internal object FlickLayoutCatalog {

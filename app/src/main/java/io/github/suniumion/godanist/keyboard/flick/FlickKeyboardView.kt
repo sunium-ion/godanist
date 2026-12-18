@@ -83,6 +83,24 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var punctuationCommaText: String
+        get() = renderState.punctuationCommaText
+        set(value) {
+            if (renderState.punctuationCommaText != value) {
+                renderState.punctuationCommaText = value
+                invalidateKeys()
+            }
+        }
+
+    var punctuationPeriodText: String
+        get() = renderState.punctuationPeriodText
+        set(value) {
+            if (renderState.punctuationPeriodText != value) {
+                renderState.punctuationPeriodText = value
+                invalidateKeys()
+            }
+        }
+
     var hasComposingText: Boolean
         get() = renderState.hasComposingText
         set(value) {
@@ -517,10 +535,11 @@ class FlickKeyboardView @JvmOverloads constructor(
             popup.showArrow(key, arrowCmd)
             return
         }
-        val label = if (key.spec.isLetterGroup && renderState.shiftState != ShiftState.OFF) {
-            slot.label.uppercase()
-        } else {
-            slot.label
+        val label = when {
+            key.spec.isLetterGroup && renderState.shiftState != ShiftState.OFF -> slot.label.uppercase()
+            slot.label == "、" -> renderState.punctuationCommaText
+            slot.label == "。" -> renderState.punctuationPeriodText
+            else -> slot.label
         }
         popup.show(key, label, activeDirection != GodanDirection.CENTER)
     }
@@ -540,10 +559,15 @@ class FlickKeyboardView @JvmOverloads constructor(
         val slot = key.spec.slotFor(dir) ?: key.spec.center
         when (val action = slot.action) {
             is FlickSlotAction.Literal -> {
+                val mapped = when (action.text) {
+                    "、" -> renderState.punctuationCommaText
+                    "。" -> renderState.punctuationPeriodText
+                    else -> action.text
+                }
                 val out = if (key.spec.isLetterGroup && renderState.shiftState != ShiftState.OFF) {
-                    action.text.uppercase()
+                    mapped.uppercase()
                 } else {
-                    action.text
+                    mapped
                 }
                 onLiteral(out)
                 if (key.spec.isLetterGroup && renderState.shiftState == ShiftState.ONCE) {

@@ -78,6 +78,24 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var punctuationCommaText: String
+        get() = renderState.punctuationCommaText
+        set(value) {
+            if (renderState.punctuationCommaText != value) {
+                renderState.punctuationCommaText = value
+                invalidateKeys()
+            }
+        }
+
+    var punctuationPeriodText: String
+        get() = renderState.punctuationPeriodText
+        set(value) {
+            if (renderState.punctuationPeriodText != value) {
+                renderState.punctuationPeriodText = value
+                invalidateKeys()
+            }
+        }
+
     var longPressTimeoutMs: Long = 340L
     var flickSensitivityValue: Int = 72
     var inputAllowed: () -> Boolean = { true }
@@ -569,7 +587,13 @@ class QwertyKeyboardView @JvmOverloads constructor(
     }
 
     private fun keyDisplayLabel(spec: QwertyKeySpec): String =
-        QwertyLayoutCatalog.displayLabel(spec, mode, renderState.shiftState)
+        QwertyLayoutCatalog.displayLabel(
+            spec,
+            mode,
+            renderState.shiftState,
+            renderState.punctuationCommaText,
+            renderState.punctuationPeriodText,
+        )
 
     private fun findKeyAt(x: Float, y: Float): QwertyKeyView? {
         for (row in rowKeyViews) {

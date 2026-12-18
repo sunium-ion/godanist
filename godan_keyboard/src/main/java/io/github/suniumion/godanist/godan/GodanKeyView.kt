@@ -47,6 +47,37 @@ internal class GodanKeyView(
             }
         }
 
+    var punctuationCommaText: String = "、"
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var punctuationPeriodText: String = "。"
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var symbolSlashText: String = "・"
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private fun mapSlotLabel(label: String): String = when (label) {
+        "、" -> punctuationCommaText
+        "。" -> punctuationPeriodText
+        "・" -> symbolSlashText
+        else -> label
+    }
+
     var isKeyPressed: Boolean = false
         set(value) {
             if (field != value) {
@@ -326,7 +357,8 @@ internal class GodanKeyView(
 
         fun drawHint(slot: GodanSlot?, dir: GodanDirection, x: Float, baselineY: Float) {
             if (slot == null || slot.label.isEmpty()) return
-            val labelSize = if (slot.label.length >= 2) hintSize * 0.80f else hintSize
+            val label = mapSlotLabel(slot.label)
+            val labelSize = if (label.length >= 2) hintSize * 0.80f else hintSize
             hintPaint.textSize = labelSize
             val selected = isKeyPressed && activeDirection == dir
             val pillCy = baselineY - verticalCenterOffset
@@ -340,7 +372,7 @@ internal class GodanKeyView(
                 hintPaint.color = dimInk
                 hintPaint.typeface = customTypeface ?: Typeface.SANS_SERIF
             }
-            if (slot.label == "、" || slot.label == "。") {
+            if (label == "、" || label == "。" || label == "，" || label == "．") {
                 KeyboardKeyIcons.drawJapanesePunctuationFrame(
                     canvas = canvas,
                     cx = x,
@@ -352,7 +384,7 @@ internal class GodanKeyView(
                     path = iconPath,
                 )
             }
-            canvas.drawText(slot.label, x, baselineY, hintPaint)
+            canvas.drawText(label, x, baselineY, hintPaint)
         }
 
         val cx = rect.centerX()

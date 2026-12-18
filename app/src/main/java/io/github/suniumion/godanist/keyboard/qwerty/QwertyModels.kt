@@ -52,6 +52,8 @@ internal class QwertyRenderState(
     var showKeyBorders: Boolean = true,
     var hasComposingText: Boolean = false,
     var enterAction: EnterAction = EnterAction.NEWLINE,
+    var punctuationCommaText: String = "、",
+    var punctuationPeriodText: String = "。",
 )
 
 internal object QwertyLayoutCatalog {
@@ -146,9 +148,19 @@ internal object QwertyLayoutCatalog {
         return newRows
     }
 
-    fun displayLabel(spec: QwertyKeySpec, mode: QwertyMode, shiftState: QwertyShiftState): String {
+    fun displayLabel(
+        spec: QwertyKeySpec,
+        mode: QwertyMode,
+        shiftState: QwertyShiftState,
+        punctuationCommaText: String = "、",
+        punctuationPeriodText: String = "。",
+    ): String {
         val action = spec.action
         if (action is QwertyKeyAction.CharKey) {
+            if (mode == QwertyMode.ROMAJI_JAPANESE) {
+                if (action.lower == ',') return punctuationCommaText
+                if (action.lower == '.') return punctuationPeriodText
+            }
             if (shiftState != QwertyShiftState.OFF ||
                 (mode == QwertyMode.ROMAJI_JAPANESE && action.lower != action.upper)
             ) {

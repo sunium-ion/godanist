@@ -27,6 +27,7 @@ enum class TextEditingCommand {
     COPY,
     PASTE,
     UNDO,
+    RECONVERT,
 }
 
 internal data class EditCellSpec(

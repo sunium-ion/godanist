@@ -20,6 +20,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -43,6 +44,9 @@ import io.github.suniumion.godanist.mozc.UserDictionaryItem
 import io.github.suniumion.godanist.mozc.UserDictionaryStore
 import io.github.suniumion.godanist.otp.OtpNotificationListenerService
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.PosType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -56,8 +60,56 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var setupButton: MaterialButton
 
     private lateinit var keyboardAppearanceSummary: TextView
+    private lateinit var punctuationStyleSummary: TextView
+    private lateinit var symbolSlashStyleSummary: TextView
     private lateinit var otpPermissionSummary: TextView
     private lateinit var clipboardRetentionSummary: TextView
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val ok = runCatching {
+            val clipboardStore = ClipboardHistoryStore(
+                getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
+            )
+            val json = GodanistBackupManager.exportJson(prefs, userDictStore, clipboardStore)
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
+        Toast.makeText(
+            this,
+            if (ok) R.string.settings_backup_exported else R.string.settings_backup_export_failed,
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val ok = runCatching {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            } ?: return@runCatching false
+            val clipboardStore = ClipboardHistoryStore(
+                getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
+            )
+            GodanistBackupManager.importJson(raw, prefs, userDictStore, clipboardStore)
+        }.getOrDefault(false)
+        if (ok) {
+            userDictStore.syncMozcDb()
+            mozc.reloadUserDictionary()
+            refreshDynamicStates()
+        }
+        Toast.makeText(
+            this,
+            if (ok) R.string.settings_backup_imported else R.string.settings_backup_import_failed,
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -107,6 +159,7 @@ class SettingsActivity : AppCompatActivity() {
         buildOperationSection(list)
         buildAssistSection(list)
         buildDictionarySection(list)
+        buildBackupSection(list)
         buildAboutSection(list)
 
         setContentView(root)
@@ -241,6 +294,66 @@ class SettingsActivity : AppCompatActivity() {
             title = getString(R.string.settings_half_space_title),
             initialChecked = prefs.useHalfWidthSpace,
         ) { prefs.useHalfWidthSpace = it }
+
+        val (_, punctSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_punctuation_style_title),
+            summary = "",
+        ) {
+            showPunctuationStyleDialog()
+        }
+        punctuationStyleSummary = punctSum
+
+        val (_, slashSum) = SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_symbol_slash_style_title),
+            summary = "",
+        ) {
+            showSymbolSlashStyleDialog()
+        }
+        symbolSlashStyleSummary = slashSum
+    }
+
+    private fun showPunctuationStyleDialog() {
+        val options = PunctuationStyle.entries
+        val labels = options.map(::punctuationStyleLabel).toTypedArray()
+        val checked = options.indexOf(prefs.punctuationStyle).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_punctuation_style_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                prefs.punctuationStyle = options[which]
+                refreshDynamicStates()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showSymbolSlashStyleDialog() {
+        val options = SymbolSlashStyle.entries
+        val labels = options.map(::symbolSlashStyleLabel).toTypedArray()
+        val checked = options.indexOf(prefs.symbolSlashStyle).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_symbol_slash_style_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                prefs.symbolSlashStyle = options[which]
+                refreshDynamicStates()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun punctuationStyleLabel(style: PunctuationStyle): String = when (style) {
+        PunctuationStyle.TOUTEN_KUTEN -> getString(R.string.settings_punctuation_touten_kuten)
+        PunctuationStyle.TOUTEN_PERIOD -> getString(R.string.settings_punctuation_touten_period)
+        PunctuationStyle.COMMA_KUTEN -> getString(R.string.settings_punctuation_comma_kuten)
+        PunctuationStyle.COMMA_PERIOD -> getString(R.string.settings_punctuation_comma_period)
+    }
+
+    private fun symbolSlashStyleLabel(style: SymbolSlashStyle): String = when (style) {
+        SymbolSlashStyle.MIDDLE_DOT -> getString(R.string.settings_symbol_middle_dot)
+        SymbolSlashStyle.SLASH -> getString(R.string.settings_symbol_slash)
     }
 
     private fun buildAssistSection(container: LinearLayout) {
@@ -378,6 +491,27 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildBackupSection(container: LinearLayout) {
+        SettingsUi.addSectionHeader(container, getString(R.string.settings_section_backup))
+
+        SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_backup_export_title),
+            summary = getString(R.string.settings_backup_export_summary),
+        ) {
+            val stamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+            exportBackupLauncher.launch("godanist-backup-$stamp.json")
+        }
+
+        SettingsUi.addActionRow(
+            container,
+            title = getString(R.string.settings_backup_import_title),
+            summary = getString(R.string.settings_backup_import_summary),
+        ) {
+            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
+    }
+
     private fun buildAboutSection(container: LinearLayout) {
         SettingsUi.addSectionHeader(container, getString(R.string.settings_section_about))
         val versionName = runCatching {
@@ -448,6 +582,8 @@ class SettingsActivity : AppCompatActivity() {
             KeyboardFont.INTER -> getString(R.string.settings_font_inter)
         }
         keyboardAppearanceSummary.text = "$jpLabel / $enLabel ・ $themeLabel ・ $fontLabel"
+        punctuationStyleSummary.text = punctuationStyleLabel(prefs.punctuationStyle)
+        symbolSlashStyleSummary.text = symbolSlashStyleLabel(prefs.symbolSlashStyle)
         otpPermissionSummary.text = getString(
             if (OtpNotificationListenerService.isNotificationAccessEnabled(this)) {
                 R.string.settings_otp_permission_granted

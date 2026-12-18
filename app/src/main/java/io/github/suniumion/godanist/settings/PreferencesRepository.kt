@@ -127,6 +127,14 @@ class PreferencesRepository(context: Context) {
         get() = prefs.getLong(KEY_LEARNING_CLEARED_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_LEARNING_CLEARED_AT, value).apply()
 
+    var punctuationStyle: PunctuationStyle
+        get() = PunctuationStyle.fromPref(prefs.getString(KEY_PUNCTUATION_STYLE, null))
+        set(value) = prefs.edit().putString(KEY_PUNCTUATION_STYLE, value.prefValue).apply()
+
+    var symbolSlashStyle: SymbolSlashStyle
+        get() = SymbolSlashStyle.fromPref(prefs.getString(KEY_SYMBOL_SLASH_STYLE, null))
+        set(value) = prefs.edit().putString(KEY_SYMBOL_SLASH_STYLE, value.prefValue).apply()
+
     companion object {
         private const val PREFS_NAME = "godanist_prefs"
         const val KEY_JAPANESE_KEYBOARD = "japanese_keyboard"
@@ -153,5 +161,7 @@ class PreferencesRepository(context: Context) {
         const val KEY_OTP_AUTO_FILL = "otp_auto_fill_enabled"
         const val KEY_CLIPBOARD_RETENTION = "clipboard_retention"
         const val KEY_LEARNING_CLEARED_AT = "learning_cleared_at"
+        const val KEY_PUNCTUATION_STYLE = "punctuation_style"
+        const val KEY_SYMBOL_SLASH_STYLE = "symbol_slash_style"
     }
 }
