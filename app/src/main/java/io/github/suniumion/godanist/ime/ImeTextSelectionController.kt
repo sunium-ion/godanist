@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.SystemClock
 import android.text.InputType
+import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -226,6 +227,8 @@ internal class ImeTextSelectionController {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             val clipText = runCatching {
                 cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+            }.onFailure {
+                Log.w(TAG, "Failed to read clipboard text for paste (${it.javaClass.simpleName})")
             }.getOrNull().orEmpty()
             if (clipText.isNotEmpty()) {
                 ImeEditorController.commitTextBatch(ic, clipText, editorSync)
@@ -246,6 +249,8 @@ internal class ImeTextSelectionController {
     }
 
     companion object {
+        private const val TAG = "ImeTextSelection"
+
         fun resolveSelectionEndpoints(
             textLength: Int,
             selStart: Int,

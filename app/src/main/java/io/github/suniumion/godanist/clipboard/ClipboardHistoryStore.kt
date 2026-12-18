@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.util.Log
 import io.github.suniumion.godanist.extract.ClipboardEntityExtractor
 
 data class ClipboardEntry(
@@ -77,6 +78,8 @@ class ClipboardHistoryStore(
         if (clip.itemCount <= 0) return false
         val rawText = runCatching {
             clip.getItemAt(0)?.coerceToText(ctx)?.toString()
+        }.onFailure {
+            Log.w(TAG, "Failed to coerce clipboard item to text (${it.javaClass.simpleName})")
         }.getOrNull() ?: return false
         if (rawText.isBlank()) return false
         val text = if (rawText.length > MAX_ENTRY_CHARS) rawText.take(MAX_ENTRY_CHARS) else rawText
@@ -262,7 +265,20 @@ class ClipboardHistoryStore(
         val incomingTextSet = normalizedIncoming.map { it.text }.toHashSet()
         val remaining = existing.filterNot { it.text in incomingTextSet }
         val combined = sortPinnedFirst(normalizedIncoming + remaining).take(maxSize)
-        saveEntries(combined)
+        check(saveEntriesSync(combined)) { "Failed to commit restored pinned clipboard entries" }
+        onChanged()
+    }
+
+    internal fun captureSnapshot(): String? = prefs.getString(KEY_ENTRIES, null)
+
+    internal fun restoreSnapshot(rawEntries: String?) {
+        val editor = prefs.edit()
+        if (rawEntries == null) {
+            editor.remove(KEY_ENTRIES)
+        } else {
+            editor.putString(KEY_ENTRIES, rawEntries)
+        }
+        check(editor.commit()) { "Failed to restore clipboard history snapshot" }
         onChanged()
     }
 
@@ -272,6 +288,11 @@ class ClipboardHistoryStore(
     private fun saveEntries(entries: List<ClipboardEntry>) {
         val encoded = entries.joinToString("\n", transform = ::encodeEntry)
         prefs.edit().putString(KEY_ENTRIES, encoded).apply()
+    }
+
+    private fun saveEntriesSync(entries: List<ClipboardEntry>): Boolean {
+        val encoded = entries.joinToString("\n", transform = ::encodeEntry)
+        return prefs.edit().putString(KEY_ENTRIES, encoded).commit()
     }
 
     private fun encodeEntry(entry: ClipboardEntry): String =
@@ -318,6 +339,7 @@ class ClipboardHistoryStore(
     }
 
     companion object {
+        private const val TAG = "ClipboardHistoryStore"
         const val PREFS_NAME = "godanist_clipboard_history"
         private const val KEY_ENTRIES = "clipboard_entries_v1"
         const val DEFAULT_MAX_SIZE = 30

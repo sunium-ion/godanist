@@ -12,6 +12,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import kotlin.math.abs
@@ -20,7 +21,7 @@ import kotlin.math.hypot
 class GodanKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : ViewGroup(context, attrs) {
+) : ViewGroup(context, attrs), KeyboardAppearanceTarget {
 
     var hasComposingText: Boolean = false
         set(value) {
@@ -57,7 +58,7 @@ class GodanKeyboardView @JvmOverloads constructor(
             }
         }
 
-    var showKeyBorders: Boolean = true
+    override var showKeyBorders: Boolean = true
         set(value) {
             if (field != value) {
                 field = value
@@ -198,12 +199,12 @@ class GodanKeyboardView @JvmOverloads constructor(
         applyPalette()
     }
 
-    fun setPalette(palette: GboardDefaultPalette.Palette) {
+    override fun setPalette(palette: GboardDefaultPalette.Palette) {
         this.palette = palette
         applyPalette()
     }
 
-    fun setKeyboardFont(typeface: Typeface?) {
+    override fun setKeyboardFont(typeface: Typeface?) {
         keyboardTypeface = typeface
         keyViews.forEach { it.customTypeface = typeface }
         applyPalette()

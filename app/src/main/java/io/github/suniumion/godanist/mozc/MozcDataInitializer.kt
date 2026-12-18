@@ -1,6 +1,7 @@
 package io.github.suniumion.godanist.mozc
 
 import android.content.Context
+import android.util.Log
 import com.google.android.apps.inputmethod.libs.mozc.session.MozcJni
 import org.json.JSONObject
 import java.io.File
@@ -10,6 +11,7 @@ import java.io.File
  * (invalidated via `mozc_build_info.json` SHA-256) and initializes `MozcJni`.
  */
 object MozcDataInitializer {
+    private const val TAG = "MozcDataInitializer"
     private const val ASSET_DATA_PATH = "mozc/mozc.data"
     private const val ASSET_INFO_PATH = "mozc/mozc_build_info.json"
     private const val DATA_FILE_NAME = "mozc.data"
@@ -66,5 +68,7 @@ object MozcDataInitializer {
         context.assets.open(ASSET_INFO_PATH).bufferedReader().use { reader ->
             JSONObject(reader.readText()).optString("mozcDataSha256", "")
         }
+    }.onFailure {
+        Log.w(TAG, "Failed to read expected SHA-256 from $ASSET_INFO_PATH", it)
     }.getOrDefault("")
 }

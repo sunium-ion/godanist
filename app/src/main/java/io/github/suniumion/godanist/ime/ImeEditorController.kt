@@ -15,24 +15,50 @@ internal object ImeEditorController {
         if ((info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) {
             return true
         }
+        val inputClass = info.inputType and InputType.TYPE_MASK_CLASS
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        return when (inputClass) {
+            InputType.TYPE_CLASS_TEXT ->
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER ->
+                variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
     }
 
     fun shouldOfferOtp(info: EditorInfo?, isTemporaryIncognito: Boolean): Boolean {
+        if (info == null) return false
         if (isIncognitoEditor(info, isTemporaryIncognito)) return false
-        if (info == null) return true
-        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        return variation != InputType.TYPE_TEXT_VARIATION_URI &&
-            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
-            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+        return when (info.inputType and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+            -> true
+            InputType.TYPE_CLASS_TEXT -> {
+                val multiLineFlags =
+                    InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+                if ((info.inputType and multiLineFlags) != 0) return false
+                val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+                variation != InputType.TYPE_TEXT_VARIATION_URI &&
+                    variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+                    variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+                    variation != InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT &&
+                    variation != InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE &&
+                    variation != InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE &&
+                    variation != InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS &&
+                    variation != InputType.TYPE_TEXT_VARIATION_PERSON_NAME &&
+                    variation != InputType.TYPE_TEXT_VARIATION_FILTER
+            }
+            else -> false
+        }
     }
 
     fun shouldAppendSpaceAfterEnglishPrediction(info: EditorInfo?): Boolean {
         if (info == null) return true
+        if ((info.inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+            return true
+        }
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         return variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
             variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&

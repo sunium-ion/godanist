@@ -68,6 +68,7 @@ class MozcSessionManager internal constructor(
         sessionGeneration.incrementAndGet()
         executor.execute {
             runCatching { setInputModeLocked(table, compositionMode) }
+                .onFailure { Log.w(TAG, "Failed to set Mozc input mode", it) }
         }
     }
 
@@ -225,6 +226,8 @@ class MozcSessionManager internal constructor(
                                 .setType(SessionCommand.CommandType.RESET_CONTEXT),
                         ),
                 )
+            }.onFailure {
+                Log.w(TAG, "Failed to reset Mozc context", it)
             }
         }
     }
@@ -256,6 +259,8 @@ class MozcSessionManager internal constructor(
                                 .setType(SessionCommand.CommandType.RESET_CONTEXT),
                         ),
                 )
+            }.onFailure {
+                Log.w(TAG, "Failed to revert and reset Mozc context", it)
             }
         }
     }
@@ -306,7 +311,7 @@ class MozcSessionManager internal constructor(
         executor.execute {
             if (sessionGeneration.get() != expectedGen) return@execute
             val snapshot = runCatching { block() }
-                .onFailure { Log.w("MozcSessionManager", "Mozc dispatch failed", it) }
+                .onFailure { Log.w(TAG, "Mozc dispatch failed", it) }
                 .getOrNull() ?: return@execute
             mainHandler.post {
                 if (sessionGeneration.get() == expectedGen) {
@@ -634,6 +639,8 @@ class MozcSessionManager internal constructor(
     }
 
     companion object {
+        private const val TAG = "MozcSessionManager"
+
         @Volatile
         private var instance: MozcSessionManager? = null
 

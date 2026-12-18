@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import kotlin.math.abs
@@ -17,7 +18,7 @@ import kotlin.math.abs
 class QwertyKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : ViewGroup(context, attrs) {
+) : ViewGroup(context, attrs), KeyboardAppearanceTarget {
 
     private val renderState = QwertyRenderState(
         palette = GboardDefaultPalette.forNightMode(
@@ -69,7 +70,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
 
-    var showKeyBorders: Boolean
+    override var showKeyBorders: Boolean
         get() = renderState.showKeyBorders
         set(value) {
             if (renderState.showKeyBorders != value) {
@@ -128,7 +129,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
     private var upFlickDigitFired: Boolean = false
     private var downFlickUpperFired: Boolean = false
 
-    fun setKeyboardFont(typeface: Typeface?) {
+    override fun setKeyboardFont(typeface: Typeface?) {
         renderState.customTypeface = typeface
         popups.setTypeface(typeface)
         invalidateKeys()
@@ -214,7 +215,7 @@ class QwertyKeyboardView @JvmOverloads constructor(
         applyPalette()
     }
 
-    fun setPalette(palette: GboardDefaultPalette.Palette) {
+    override fun setPalette(palette: GboardDefaultPalette.Palette) {
         renderState.palette = palette
         applyPalette()
     }

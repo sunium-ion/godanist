@@ -2,6 +2,7 @@ package io.github.suniumion.godanist.prediction
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import java.io.InputStream
 import kotlin.math.abs
 
@@ -244,6 +245,7 @@ class EnglishWordPredictor(
     }
 
     companion object {
+        private const val TAG = "EnglishWordPredictor"
         const val PREFS_NAME = "godanist_english_history"
         private const val KEY_HISTORY = "en_word_history_v1"
         private const val DEFAULT_MAX_HISTORY = 500
@@ -252,6 +254,8 @@ class EnglishWordPredictor(
         fun fromAssets(context: Context): EnglishWordPredictor {
             val words = runCatching {
                 context.assets.open(ASSET_FILE).use(::readWordList)
+            }.onFailure {
+                Log.w(TAG, "Failed to load English word list from asset $ASSET_FILE", it)
             }.getOrDefault(emptyList())
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return EnglishWordPredictor(words, prefs)

@@ -23,6 +23,10 @@ internal class ImePredictionCoordinator {
         nextWordHistory: NextWordHistoryStore?,
         canLearnJapanese: Boolean,
     ) {
+        if (!canLearnJapanese) {
+            resetChain()
+            return
+        }
         if (token.isEmpty()) return
         val last = token.last()
         if (last == '。' || last == '！' || last == '？' || last == '!' || last == '?' ||
@@ -31,9 +35,7 @@ internal class ImePredictionCoordinator {
             resetChain()
             return
         }
-        if (nextWordHistory != null && canLearnJapanese) {
-            nextWordHistory.recordTransition(prevCommittedToken, lastCommittedToken, token)
-        }
+        nextWordHistory?.recordTransition(prevCommittedToken, lastCommittedToken, token)
         prevCommittedToken = lastCommittedToken
         lastCommittedToken = token
     }

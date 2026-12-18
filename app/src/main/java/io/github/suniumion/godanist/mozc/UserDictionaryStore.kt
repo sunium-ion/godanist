@@ -1,5 +1,6 @@
 package io.github.suniumion.godanist.mozc
 
+import android.util.Log
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.Entry
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoUserDictionaryStorage.UserDictionary.PosType
@@ -51,6 +52,8 @@ class UserDictionaryStore(
         }
         val storage = runCatching {
             masterDbFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        }.onFailure {
+            Log.w(TAG, "Failed to parse master user dictionary DB", it)
         }.getOrNull() ?: return emptyList()
         val enabledById = loadEnabledMap()
         return storage.dictionariesList.map { dict ->
@@ -288,6 +291,43 @@ class UserDictionaryStore(
         return loadEntries()
     }
 
+    internal class Snapshot(
+        val masterBytes: ByteArray?,
+        val metaBytes: ByteArray?,
+        val storageBytes: ByteArray?,
+    )
+
+    @Synchronized
+    internal fun captureSnapshot(): Snapshot = Snapshot(
+        masterBytes = masterDbFile.takeIf { it.isFile }?.readBytes(),
+        metaBytes = metaFile.takeIf { it.isFile }?.readBytes(),
+        storageBytes = storageFile.takeIf { it.isFile }?.readBytes(),
+    )
+
+    @Synchronized
+    internal fun restoreSnapshot(snapshot: Snapshot) {
+        restoreFileBytes(masterDbFile, snapshot.masterBytes)
+        restoreFileBytes(metaFile, snapshot.metaBytes)
+        restoreFileBytes(storageFile, snapshot.storageBytes)
+    }
+
+    private fun restoreFileBytes(target: File, bytes: ByteArray?) {
+        val parent = target.parentFile
+        if (parent != null) {
+            val tmpFile = File(parent, "${target.name}.tmp")
+            if (tmpFile.isFile) {
+                tmpFile.delete()
+            }
+        }
+        if (bytes == null) {
+            if (target.isFile) {
+                check(target.delete()) { "Failed to delete ${target.absolutePath} during rollback" }
+            }
+        } else {
+            writeAtomically(target) { out -> out.write(bytes) }
+        }
+    }
+
     private fun ensureDictionaryExists(dictId: Long): List<UserDictionaryInfo> {
         val current = loadDictionaries()
         if (current.any { it.id == dictId }) return current
@@ -316,6 +356,8 @@ class UserDictionaryStore(
         }
         val legacy = runCatching {
             storageFile.inputStream().use { UserDictionaryStorage.parseFrom(it) }
+        }.onFailure {
+            Log.w(TAG, "Failed to parse legacy user dictionary DB during migration", it)
         }.getOrNull() ?: UserDictionaryStorage.getDefaultInstance()
         val migrated = if (legacy.dictionariesList.isEmpty()) {
             listOf(UserDictionaryInfo(1L, DEFAULT_DICT_NAME, true, emptyList()))
@@ -342,16 +384,20 @@ class UserDictionaryStore(
 
     private fun loadEnabledMap(): Map<Long, Boolean> {
         if (!metaFile.exists()) return emptyMap()
-        return buildMap {
-            metaFile.readLines(Charsets.UTF_8).forEach { line ->
-                val parts = line.split('\t')
-                if (parts.size >= 2) {
-                    val id = parts[0].toLongOrNull() ?: return@forEach
-                    val enabled = parts[1].trim() != "0"
-                    put(id, enabled)
+        return runCatching {
+            buildMap {
+                metaFile.readLines(Charsets.UTF_8).forEach { line ->
+                    val parts = line.split('\t')
+                    if (parts.size >= 2) {
+                        val id = parts[0].toLongOrNull() ?: return@forEach
+                        val enabled = parts[1].trim() != "0"
+                        put(id, enabled)
+                    }
                 }
             }
-        }
+        }.onFailure {
+            Log.w(TAG, "Failed to read user dictionary metadata", it)
+        }.getOrDefault(emptyMap())
     }
 
     private fun buildUserDictionaryProto(dict: UserDictionaryInfo): UserDictionary {
@@ -384,6 +430,7 @@ class UserDictionaryStore(
     }
 
     companion object {
+        private const val TAG = "UserDictionaryStore"
         private const val DEFAULT_DICT_NAME = "ユーザー辞書 1"
 
         fun parsePos(name: String): PosType = UserDictionaryPos.parse(name)

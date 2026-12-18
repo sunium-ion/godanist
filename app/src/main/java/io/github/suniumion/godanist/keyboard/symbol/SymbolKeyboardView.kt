@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.suniumion.godanist.keyboard.common.KeyRepeatController
 import io.github.suniumion.godanist.keyboard.common.KeyboardActionKeyView
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.keyboard.common.KeyboardViewUtils
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
@@ -32,11 +33,11 @@ enum class SymbolCommand {
 class SymbolKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : LinearLayout(context, attrs) {
+) : LinearLayout(context, attrs), KeyboardAppearanceTarget {
 
     var enterAction: EnterAction = EnterAction.NEWLINE
 
-    var showKeyBorders: Boolean = true
+    override var showKeyBorders: Boolean = true
         set(value) {
             if (field == value) return
             field = value
@@ -224,7 +225,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
         reloadCurrentCategory()
     }
 
-    fun setPalette(palette: GboardDefaultPalette.Palette) {
+    override fun setPalette(palette: GboardDefaultPalette.Palette) {
         this.palette = palette
         applyThemeToStaticChrome()
         rebuildSubTabs()
@@ -232,7 +233,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
         gridAdapter.notifyDataSetChanged()
     }
 
-    fun setKeyboardFont(typeface: Typeface?) {
+    override fun setKeyboardFont(typeface: Typeface?) {
         customTypeface = typeface
         val base = typeface ?: Typeface.DEFAULT
         backButton.typeface = base

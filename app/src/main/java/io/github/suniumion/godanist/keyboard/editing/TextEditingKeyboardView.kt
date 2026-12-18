@@ -16,6 +16,7 @@ import androidx.core.view.isVisible
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.keyboard.common.KeyRepeatController
 import io.github.suniumion.godanist.keyboard.common.KeyboardActionKeyView
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.keyboard.common.KeyboardViewUtils
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
@@ -23,7 +24,7 @@ import io.github.suniumion.godanist.theme.GboardDefaultPalette
 class TextEditingKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : LinearLayout(context, attrs) {
+) : LinearLayout(context, attrs), KeyboardAppearanceTarget {
 
     var enterAction: EnterAction = EnterAction.NEWLINE
         set(value) {
@@ -31,7 +32,7 @@ class TextEditingKeyboardView @JvmOverloads constructor(
             enterButton.enterAction = value
         }
 
-    var showKeyBorders: Boolean = true
+    override var showKeyBorders: Boolean = true
         set(value) {
             if (field == value) return
             field = value
@@ -283,12 +284,12 @@ class TextEditingKeyboardView @JvmOverloads constructor(
         applyTheme()
     }
 
-    fun setPalette(palette: GboardDefaultPalette.Palette) {
+    override fun setPalette(palette: GboardDefaultPalette.Palette) {
         this.palette = palette
         applyTheme()
     }
 
-    fun setKeyboardFont(typeface: Typeface?) {
+    override fun setKeyboardFont(typeface: Typeface?) {
         customTypeface = typeface
         val base = typeface ?: Typeface.DEFAULT
         titleView.typeface = Typeface.create(base, Typeface.BOLD)

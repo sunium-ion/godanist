@@ -9,12 +9,51 @@ import org.junit.Test
 class ImeEditorControllerTest {
 
     @Test
-    fun shouldOfferOtpBlocksIncognitoPasswordsUrisAndEmails() {
+    fun shouldOfferOtpAllowsSingleLineTextWebEditNumberAndPhone() {
         val normalText = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_TEXT
         }
+        val webEditText = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+        }
         val numberPin = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val phoneOtp = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+
+        assertTrue(ImeEditorController.shouldOfferOtp(normalText, isTemporaryIncognito = false))
+        assertTrue(ImeEditorController.shouldOfferOtp(webEditText, isTemporaryIncognito = false))
+        assertTrue(ImeEditorController.shouldOfferOtp(numberPin, isTemporaryIncognito = false))
+        assertTrue(ImeEditorController.shouldOfferOtp(phoneOtp, isTemporaryIncognito = false))
+    }
+
+    @Test
+    fun shouldOfferOtpBlocksNullIncognitoPasswordsUrisEmailsMultiLineAndMessageFields() {
+        val untypedField = EditorInfo().apply {
+            inputType = InputType.TYPE_NULL
+        }
+        val dateTimeField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_DATETIME
+        }
+        val normalText = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val multiLineText = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val imeMultiLineText = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+        }
+        val longMessageField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE
+        }
+        val shortMessageField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+        }
+        val emailSubjectField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT
         }
         val password = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -28,19 +67,57 @@ class ImeEditorControllerTest {
         val emailField = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
+        val webEmailField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+        }
+        val postalField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
+        }
+        val personNameField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+        }
+        val filterField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_FILTER
+        }
         val noPersonalized = EditorInfo().apply {
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
 
-        assertTrue(ImeEditorController.shouldOfferOtp(normalText, isTemporaryIncognito = false))
-        assertTrue(ImeEditorController.shouldOfferOtp(numberPin, isTemporaryIncognito = false))
-
+        assertFalse(ImeEditorController.shouldOfferOtp(null, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(untypedField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(dateTimeField, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(normalText, isTemporaryIncognito = true))
+        assertFalse(ImeEditorController.shouldOfferOtp(multiLineText, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(imeMultiLineText, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(longMessageField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(shortMessageField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(emailSubjectField, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(password, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(numberPassword, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(uriField, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(emailField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(webEmailField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(postalField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(personNameField, isTemporaryIncognito = false))
+        assertFalse(ImeEditorController.shouldOfferOtp(filterField, isTemporaryIncognito = false))
         assertFalse(ImeEditorController.shouldOfferOtp(noPersonalized, isTemporaryIncognito = false))
+    }
+
+    @Test
+    fun isIncognitoEditorDistinguishesClassSpecificVariationBits() {
+        val uriField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val numberPassword = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val webPassword = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        }
+
+        assertFalse(ImeEditorController.isIncognitoEditor(uriField, isTemporaryIncognito = false))
+        assertTrue(ImeEditorController.isIncognitoEditor(numberPassword, isTemporaryIncognito = false))
+        assertTrue(ImeEditorController.isIncognitoEditor(webPassword, isTemporaryIncognito = false))
     }
 }

@@ -13,6 +13,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.keyboard.godan.GodanCommand
 import io.github.suniumion.godanist.keyboard.godan.GodanDirection
 import io.github.suniumion.godanist.keyboard.godan.GodanFlickPopup
@@ -27,7 +28,7 @@ import kotlin.math.hypot
 class FlickKeyboardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : ViewGroup(context, attrs) {
+) : ViewGroup(context, attrs), KeyboardAppearanceTarget {
 
     enum class ShiftState { OFF, ONCE, CAPS }
 
@@ -64,7 +65,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
-    var showKeyBorders: Boolean
+    override var showKeyBorders: Boolean
         get() = renderState.showKeyBorders
         set(value) {
             if (renderState.showKeyBorders != value) {
@@ -211,12 +212,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         applyPalette()
     }
 
-    fun setPalette(palette: GboardDefaultPalette.Palette) {
+    override fun setPalette(palette: GboardDefaultPalette.Palette) {
         renderState.palette = palette
         applyPalette()
     }
 
-    fun setKeyboardFont(typeface: Typeface?) {
+    override fun setKeyboardFont(typeface: Typeface?) {
         renderState.customTypeface = typeface
         popup.updateStyle(
             surfaceColor = renderState.palette.popupSurface,

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -86,7 +87,14 @@ class UserDictionaryActivity : AppCompatActivity() {
         val dictId = selectedDictId ?: return@registerForActivityResult
         if (uri == null) return@registerForActivityResult
         val text = runCatching {
-            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val stream = contentResolver.openInputStream(uri)
+                ?: run {
+                    Log.w(TAG, "Failed to open input stream for dictionary TSV import")
+                    return@runCatching null
+                }
+            stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.onFailure {
+            Log.w(TAG, "Failed to read user dictionary TSV file", it)
         }.getOrNull()
         if (text == null) {
             Toast.makeText(this, "ファイルを読み込めませんでした", Toast.LENGTH_SHORT).show()
@@ -109,8 +117,16 @@ class UserDictionaryActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         val tsv = store.exportTsv(dictId)
         val ok = runCatching {
-            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(tsv) }
-        }.isSuccess
+            val stream = contentResolver.openOutputStream(uri)
+                ?: run {
+                    Log.w(TAG, "Failed to open output stream for dictionary TSV export")
+                    return@runCatching false
+                }
+            stream.bufferedWriter(Charsets.UTF_8).use { it.write(tsv) }
+            true
+        }.onFailure {
+            Log.w(TAG, "Failed to export user dictionary TSV file", it)
+        }.getOrDefault(false)
         Toast.makeText(
             this,
             if (ok) "エクスポートしました" else "ファイルの保存に失敗しました",
@@ -560,6 +576,7 @@ class UserDictionaryActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val TAG = "UserDictionaryActivity"
         private const val STATE_SELECTED_DICT_ID = "selected_dict_id"
         private const val STATE_SEARCH_QUERY = "search_query"
     }

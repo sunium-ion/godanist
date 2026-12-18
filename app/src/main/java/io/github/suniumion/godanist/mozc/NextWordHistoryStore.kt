@@ -1,6 +1,7 @@
 package io.github.suniumion.godanist.mozc
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -172,6 +173,8 @@ class NextWordHistoryStore internal constructor(
         if (!dirty) return
         runCatching {
             writeExecutor.submit { saveSnapshotToDisk() }.get(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.onFailure {
+            Log.w(TAG, "Failed to flush next-word history synchronously", it)
         }
     }
 
@@ -230,7 +233,9 @@ class NextWordHistoryStore internal constructor(
                 if (file.exists()) {
                     file.delete()
                 }
-                tmp.renameTo(file)
+                check(tmp.renameTo(file)) { "Failed to rename ${tmp.name} to ${file.name}" }
+            }.onFailure {
+                Log.w(TAG, "Failed to save next-word history to ${file.name}", it)
             }
         }
     }
@@ -257,6 +262,8 @@ class NextWordHistoryStore internal constructor(
                     entries[value] = Entry(count = count, lastUsedMs = lastUsed)
                 }
             }
+        }.onFailure {
+            Log.w(TAG, "Failed to load next-word history from ${file.name}", it)
         }
     }
 
@@ -269,6 +276,7 @@ class NextWordHistoryStore internal constructor(
         s.replace("\t", "").replace("\n", "").replace("\r", "")
 
     companion object {
+        private const val TAG = "NextWordHistoryStore"
         private const val MAX_KEYS = 2000
         private const val MAX_ENTRIES_PER_KEY = 12
         private const val MS_PER_DAY = 86_400_000.0

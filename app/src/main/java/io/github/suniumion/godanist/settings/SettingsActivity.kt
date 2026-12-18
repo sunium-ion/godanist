@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -74,10 +75,17 @@ class SettingsActivity : AppCompatActivity() {
                 getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
             )
             val json = GodanistBackupManager.exportJson(prefs, userDictStore, clipboardStore)
-            contentResolver.openOutputStream(uri)?.use { out ->
+            val stream = contentResolver.openOutputStream(uri)
+                ?: run {
+                    Log.w(TAG, "Failed to open output stream for backup export")
+                    return@runCatching false
+                }
+            stream.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
-            } ?: return@runCatching false
+            }
             true
+        }.onFailure {
+            Log.w(TAG, "Failed to export backup", it)
         }.getOrDefault(false)
         Toast.makeText(
             this,
@@ -90,16 +98,29 @@ class SettingsActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@registerForActivityResult
+        val clipboardStore = ClipboardHistoryStore(
+            getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
+        )
         val ok = runCatching {
-            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            val stream = contentResolver.openInputStream(uri)
+                ?: run {
+                    Log.w(TAG, "Failed to open input stream for backup import")
+                    return@runCatching false
+                }
+            val raw = stream.bufferedReader(Charsets.UTF_8).use {
                 it.readText()
-            } ?: return@runCatching false
-            val clipboardStore = ClipboardHistoryStore(
-                getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
-            )
+            }
             GodanistBackupManager.importJson(raw, prefs, userDictStore, clipboardStore)
+        }.onFailure {
+            Log.w(TAG, "Failed to import backup", it)
         }.getOrDefault(false)
         if (ok) {
+            prefs.clipboardRetention.applyTo(clipboardStore)
+            if (prefs.clipboardRetention == ClipboardRetention.OFF) {
+                clipboardStore.clearUnpinned()
+            } else {
+                clipboardStore.pruneExpired()
+            }
             userDictStore.syncMozcDb()
             mozc.reloadUserDictionary()
             refreshDynamicStates()
@@ -597,6 +618,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun showLicensesDialog() {
         val mozcCredits = runCatching {
             assets.open("licenses/mozc_credits.html").bufferedReader().use { it.readText() }
+        }.onFailure {
+            Log.w(TAG, "Failed to load mozc_credits.html asset", it)
         }.getOrDefault("")
         val html = """
             <html><body style="font-family:sans-serif;padding:12px;">
@@ -628,5 +651,9 @@ class SettingsActivity : AppCompatActivity() {
                 webView.destroy()
             }
             .show()
+    }
+
+    companion object {
+        private const val TAG = "SettingsActivity"
     }
 }

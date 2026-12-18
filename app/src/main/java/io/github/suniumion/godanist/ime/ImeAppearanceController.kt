@@ -10,6 +10,7 @@ import androidx.core.view.isVisible
 import io.github.suniumion.godanist.clipboard.ClipboardEditPopupView
 import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.clipboard.ClipboardKeyboardView
+import io.github.suniumion.godanist.keyboard.common.KeyboardAppearanceTarget
 import io.github.suniumion.godanist.keyboard.editing.TextEditingKeyboardView
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView
 import io.github.suniumion.godanist.keyboard.godan.GodanKeyboardView
@@ -42,7 +43,17 @@ internal class ImeAppearanceTargets(
     val clipboardView: ClipboardKeyboardView,
     val textEditingView: TextEditingKeyboardView,
     val numberView: NumberKeyboardView,
-)
+) {
+    val keyboardViews: List<KeyboardAppearanceTarget> = listOf(
+        godanView,
+        flickView,
+        qwertyView,
+        symbolView,
+        clipboardView,
+        textEditingView,
+        numberView,
+    )
+}
 
 internal class ImeAppearanceController {
 
@@ -78,19 +89,10 @@ internal class ImeAppearanceController {
         val symbolSlash = prefs.symbolSlashStyle
         val showBorders = prefs.showKeyBorders
 
-        val keyboardCommonTargets: List<Triple<(GboardDefaultPalette.Palette) -> Unit, (android.graphics.Typeface?) -> Unit, (Boolean) -> Unit>> = listOf(
-            Triple(targets.godanView::setPalette, targets.godanView::setKeyboardFont) { targets.godanView.showKeyBorders = it },
-            Triple(targets.flickView::setPalette, targets.flickView::setKeyboardFont) { targets.flickView.showKeyBorders = it },
-            Triple(targets.qwertyView::setPalette, targets.qwertyView::setKeyboardFont) { targets.qwertyView.showKeyBorders = it },
-            Triple(targets.symbolView::setPalette, targets.symbolView::setKeyboardFont) { targets.symbolView.showKeyBorders = it },
-            Triple(targets.clipboardView::setPalette, targets.clipboardView::setKeyboardFont) { targets.clipboardView.showKeyBorders = it },
-            Triple(targets.textEditingView::setPalette, targets.textEditingView::setKeyboardFont) { targets.textEditingView.showKeyBorders = it },
-            Triple(targets.numberView::setPalette, targets.numberView::setKeyboardFont) { targets.numberView.showKeyBorders = it },
-        )
-        for ((applyPalette, applyFont, applyBorders) in keyboardCommonTargets) {
-            applyPalette(palette)
-            applyFont(font)
-            applyBorders(showBorders)
+        for (target in targets.keyboardViews) {
+            target.setPalette(palette)
+            target.setKeyboardFont(font)
+            target.showKeyBorders = showBorders
         }
 
         targets.godanView.layoutStyle = prefs.godanLayoutStyle

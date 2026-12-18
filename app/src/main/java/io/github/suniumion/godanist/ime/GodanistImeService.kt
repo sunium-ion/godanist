@@ -698,6 +698,9 @@ class GodanistImeService : InputMethodService(),
         if (key == PreferencesRepository.KEY_LEARNING_ENABLED ||
             key == PreferencesRepository.KEY_CLIPBOARD_RETENTION
         ) {
+            if (key == PreferencesRepository.KEY_LEARNING_ENABLED && !prefs.learningEnabled) {
+                predictionCoordinator.resetChain()
+            }
             syncIncognitoState()
         } else if (key == PreferencesRepository.KEY_LEARNING_CLEARED_AT) {
             if (::englishPredictor.isInitialized) {
