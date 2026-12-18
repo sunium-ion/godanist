@@ -135,4 +135,24 @@ class CandidateBarRowPackingTest {
         assertTrue("Expected 'あ' fixed <= $oneCharMaxPx, got ${rows[0][0].widthPx}", rows[0][0].widthPx <= oneCharMaxPx)
         assertEquals(fullWidth - arrowReserve, rows[0][0].widthPx + 1 + rows[0][1].widthPx)
     }
+
+    @Test
+    fun heavyChotaiPenaltyPrefersWrappingInsteadOfSqueezingMultiCharCandidates() {
+        val fullWidth = 360
+        val arrowReserve = CandidateRowPacker.row0ArrowReservePx(fullWidth) { it }
+        val rows = CandidateBarView.packIntoJustifiedRows(
+            candidates = listOf(
+                MozcCandidateItem(0, "あいうえおかきくけこさ"),
+                MozcCandidateItem(1, "たちつてとなにぬ"),
+            ),
+            fullWidthPx = fullWidth,
+            firstRowRightReservePx = arrowReserve,
+            measureTextWidth = { it.length * 16f },
+            dp = { it },
+        )
+
+        assertEquals(2, rows.size)
+        assertEquals(1.0f, rows[0][0].textScaleX, 0.0001f)
+        assertEquals(1.0f, rows[1][0].textScaleX, 0.0001f)
+    }
 }

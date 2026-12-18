@@ -2,14 +2,13 @@ package io.github.suniumion.godanist.ui
 
 import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import kotlin.math.ceil
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal object CandidateRowPacker {
     private const val MIN_CHOTAI_SCALE = 0.66f
     private const val TARGET_SLOT_DP = 45
 
-    private data class CandMetrics(
+    private class CandMetrics(
         val index: Int,
         val item: MozcCandidateItem,
         val textW: Float,
@@ -18,12 +17,6 @@ internal object CandidateRowPacker {
         val natPx: Float,
         val natSpan: Int,
         val minSpan: Int,
-    )
-
-    private data class FitResult(
-        val feasible: Boolean,
-        val penalty: Double,
-        val cells: List<CandidateBarView.PackedCell>,
     )
 
     fun standardSlotCount(fullWidthPx: Int, dp: (Int) -> Int): Int {
@@ -61,7 +54,8 @@ internal object CandidateRowPacker {
         val minPad = dp(12)
         val maxDescW = dp(72)
 
-        val metrics = candidates.mapIndexed { idx, item ->
+        val metrics = Array(n) { idx ->
+            val item = candidates[idx]
             val textW = measureTextWidth(item.value)
             val descW = if (item.description.isNotEmpty()) {
                 (measureTextWidth(item.description) * 0.65f + dp(4)).roundToInt().coerceAtMost(maxDescW)
@@ -85,194 +79,270 @@ internal object CandidateRowPacker {
             CandMetrics(idx, item, textW, descW, isFixedSingle, natPx, natSpan, minSpan)
         }
 
-        fun evaluateRow(start: Int, end: Int, capHalfUnits: Int, isLastRow: Boolean): FitResult {
+        val spansBuf = IntArray((totalHalfUnits / 2 + 2).coerceAtLeast(2))
+
+        fun evaluateRowPenalty(
+            start: Int,
+            end: Int,
+            capHalfUnits: Int,
+            sumNat: Int,
+            sumMin: Int,
+            hasStretchable: Boolean,
+            isLastRow: Boolean,
+            maxAllowedPenalty: Double,
+        ): Double {
             val k = end - start
+            if (k == 1 && sumNat > capHalfUnits) {
+                return 18.0
+            }
+            if (sumNat <= capHalfUnits) {
+                if (isLastRow) return 12.0
+                val slack = capHalfUnits - sumNat
+                val slackRatio = slack.toDouble() / capHalfUnits.toDouble()
+                val s = slackRatio * 10.0
+                val unfilledPenalty = if (slack > 0 && !hasStretchable) 25.0 else 0.0
+                return s * s + 12.0 + unfilledPenalty
+            }
+
+            // Squeezed row: lower-bound prune before running squeeze distribution
+            val totalFlex = (sumNat - sumMin).coerceAtLeast(1)
+            val squeezeRatio = (sumNat - capHalfUnits).toDouble() / totalFlex.toDouble()
+            val sq = squeezeRatio * 10.0
+            val basePenalty = sq * sq + 12.0
+            if (basePenalty >= maxAllowedPenalty) {
+                return Double.POSITIVE_INFINITY
+            }
+
+            computeSqueezedSpans(metrics, start, k, sumNat - capHalfUnits, spansBuf)
+            var chotaiPenalty = 0.0
+            var g = 0
+            for (j in 0 until k) {
+                val m = metrics[start + j]
+                val nextG = g + spansBuf[j]
+                val spanPx = gridX(fullWidthPx, totalHalfUnits, nextG) - gridX(fullWidthPx, totalHalfUnits, g)
+                val cellW = if (j < k - 1) (spanPx - divW).coerceAtLeast(1) else spanPx.coerceAtLeast(1)
+                val scale = computeTextScaleX(m, cellW, k, minPad)
+                val comp = (1.0 - scale).coerceAtLeast(0.0)
+                if (comp > 0.0) {
+                    val c = comp * 26.0
+                    chotaiPenalty += 14.0 + c * c
+                    if (basePenalty + chotaiPenalty >= maxAllowedPenalty) {
+                        return Double.POSITIVE_INFINITY
+                    }
+                }
+                g = nextG
+            }
+            return basePenalty + chotaiPenalty
+        }
+
+        // Bottom-up DP for rows 1..end (row 0 uses row0Cap separately, so i = 0 is skipped)
+        val dpCost = DoubleArray(n + 1) { Double.POSITIVE_INFINITY }
+        val dpNext = IntArray(n + 1) { n }
+        dpCost[n] = 0.0
+
+        for (i in n - 1 downTo 1) {
+            var bestCost = Double.POSITIVE_INFINITY
+            var bestJ = n
             var sumNat = 0
             var sumMin = 0
-            for (i in start until end) {
-                sumNat += metrics[i].natSpan
-                sumMin += metrics[i].minSpan
-            }
+            var hasStretchable = false
+            for (j in i + 1..n) {
+                val m = metrics[j - 1]
+                sumNat += m.natSpan
+                sumMin += m.minSpan
+                if (!m.isFixedSingleChar) hasStretchable = true
+                if (j - i > 1 && sumMin > rowRestCap) break
 
-            if (k > 1 && sumMin > capHalfUnits) {
-                return FitResult(false, Double.POSITIVE_INFINITY, emptyList())
-            }
-
-            if (k == 1 && sumNat > capHalfUnits) {
-                val spans = intArrayOf(capHalfUnits)
-                return FitResult(
-                    feasible = true,
-                    penalty = 18.0,
-                    cells = buildCellsFromSpans(metrics, start, spans, fullWidthPx, totalHalfUnits, divW, minPad),
-                )
-            }
-
-            if (sumNat <= capHalfUnits) {
-                return buildSlackRow(
-                    metrics = metrics,
-                    start = start,
-                    k = k,
-                    capHalfUnits = capHalfUnits,
+                val tailCost = dpCost[j]
+                val rowPenalty = evaluateRowPenalty(
+                    start = i,
+                    end = j,
+                    capHalfUnits = rowRestCap,
                     sumNat = sumNat,
-                    isLastRow = isLastRow,
+                    sumMin = sumMin,
+                    hasStretchable = hasStretchable,
+                    isLastRow = j == n,
+                    maxAllowedPenalty = bestCost - tailCost,
+                )
+                val total = rowPenalty + tailCost
+                if (total < bestCost) {
+                    bestCost = total
+                    bestJ = j
+                }
+            }
+            dpCost[i] = bestCost
+            dpNext[i] = bestJ
+        }
+
+        // Row 0 with arrow-reserved capacity
+        var bestEnd0 = 1
+        var bestTotalCost = Double.POSITIVE_INFINITY
+        var sumNat0 = 0
+        var sumMin0 = 0
+        var hasStretchable0 = false
+        for (j in 1..n) {
+            val m = metrics[j - 1]
+            sumNat0 += m.natSpan
+            sumMin0 += m.minSpan
+            if (!m.isFixedSingleChar) hasStretchable0 = true
+            if (j > 1 && sumMin0 > row0Cap) break
+
+            val tailCost = dpCost[j]
+            val rowPenalty = evaluateRowPenalty(
+                start = 0,
+                end = j,
+                capHalfUnits = row0Cap,
+                sumNat = sumNat0,
+                sumMin = sumMin0,
+                hasStretchable = hasStretchable0,
+                isLastRow = j == n,
+                maxAllowedPenalty = bestTotalCost - tailCost,
+            )
+            val total = rowPenalty + tailCost
+            if (total < bestTotalCost) {
+                bestTotalCost = total
+                bestEnd0 = j
+            }
+        }
+
+        // Reconstruct PackedCells only for the winning rows
+        val rows = ArrayList<List<CandidateBarView.PackedCell>>()
+        rows.add(
+            buildRowCells(
+                metrics = metrics,
+                start = 0,
+                end = bestEnd0,
+                capHalfUnits = row0Cap,
+                isLastRow = bestEnd0 == n,
+                fullWidthPx = fullWidthPx,
+                totalHalfUnits = totalHalfUnits,
+                halfSlotW = halfSlotW,
+                divW = divW,
+                minPad = minPad,
+                spansBuf = spansBuf,
+            ),
+        )
+        var cur = bestEnd0
+        while (cur < n) {
+            val next = dpNext[cur]
+            rows.add(
+                buildRowCells(
+                    metrics = metrics,
+                    start = cur,
+                    end = next,
+                    capHalfUnits = rowRestCap,
+                    isLastRow = next == n,
                     fullWidthPx = fullWidthPx,
                     totalHalfUnits = totalHalfUnits,
                     halfSlotW = halfSlotW,
                     divW = divW,
                     minPad = minPad,
-                )
-            }
-
-            return buildSqueezedRow(
-                metrics = metrics,
-                start = start,
-                k = k,
-                capHalfUnits = capHalfUnits,
-                sumNat = sumNat,
-                sumMin = sumMin,
-                fullWidthPx = fullWidthPx,
-                totalHalfUnits = totalHalfUnits,
-                divW = divW,
-                minPad = minPad,
+                    spansBuf = spansBuf,
+                ),
             )
-        }
-
-        val dpCost = DoubleArray(n + 1) { Double.POSITIVE_INFINITY }
-        val dpNext = IntArray(n + 1) { n }
-        val dpCells = arrayOfNulls<List<CandidateBarView.PackedCell>>(n + 1)
-        dpCost[n] = 0.0
-
-        for (i in n - 1 downTo 0) {
-            for (j in i + 1..n) {
-                val fit = evaluateRow(i, j, rowRestCap, isLastRow = j == n)
-                if (!fit.feasible) break
-                val total = fit.penalty + dpCost[j]
-                if (total < dpCost[i]) {
-                    dpCost[i] = total
-                    dpNext[i] = j
-                    dpCells[i] = fit.cells
-                }
-            }
-        }
-
-        var bestEnd0 = 1
-        var bestTotalCost = Double.POSITIVE_INFINITY
-        var bestRow0Cells: List<CandidateBarView.PackedCell> = emptyList()
-        for (j in 1..n) {
-            val fit0 = evaluateRow(0, j, row0Cap, isLastRow = j == n)
-            if (!fit0.feasible) break
-            val total = fit0.penalty + dpCost[j]
-            if (total < bestTotalCost) {
-                bestTotalCost = total
-                bestEnd0 = j
-                bestRow0Cells = fit0.cells
-            }
-        }
-
-        val rows = ArrayList<List<CandidateBarView.PackedCell>>()
-        rows.add(bestRow0Cells)
-        var cur = bestEnd0
-        while (cur < n) {
-            val next = dpNext[cur]
-            val cells = dpCells[cur] ?: break
-            rows.add(cells)
             cur = next
         }
         return rows
     }
 
-    private fun buildSlackRow(
-        metrics: List<CandMetrics>,
+    private fun computeSqueezedSpans(
+        metrics: Array<CandMetrics>,
         start: Int,
         k: Int,
+        initialDeficit: Int,
+        spansBuf: IntArray,
+    ) {
+        for (j in 0 until k) {
+            spansBuf[j] = metrics[start + j].natSpan
+        }
+        var deficit = initialDeficit
+        while (deficit > 0) {
+            var bestJ = -1
+            var bestFlex = 0
+            for (j in 0 until k) {
+                val flex = spansBuf[j] - metrics[start + j].minSpan
+                if (flex > bestFlex) {
+                    bestFlex = flex
+                    bestJ = j
+                }
+            }
+            if (bestJ < 0) break
+            spansBuf[bestJ] -= 1
+            deficit--
+        }
+    }
+
+    private fun buildRowCells(
+        metrics: Array<CandMetrics>,
+        start: Int,
+        end: Int,
         capHalfUnits: Int,
-        sumNat: Int,
         isLastRow: Boolean,
         fullWidthPx: Int,
         totalHalfUnits: Int,
         halfSlotW: Float,
         divW: Int,
         minPad: Int,
-    ): FitResult {
-        val spans = IntArray(k) { j -> metrics[start + j].natSpan }
-        val penalty = if (isLastRow) {
-            12.0
-        } else {
-            var slack = capHalfUnits - sumNat
-            val stretchable = (0 until k).filter { j -> !metrics[start + j].isFixedSingleChar }
-            if (slack > 0 && stretchable.isNotEmpty()) {
+        spansBuf: IntArray,
+    ): List<CandidateBarView.PackedCell> {
+        val k = end - start
+        var sumNat = 0
+        for (j in 0 until k) {
+            val nat = metrics[start + j].natSpan
+            spansBuf[j] = nat
+            sumNat += nat
+        }
+
+        if (k == 1 && sumNat > capHalfUnits) {
+            spansBuf[0] = capHalfUnits
+        } else if (sumNat <= capHalfUnits) {
+            if (!isLastRow) {
+                var slack = capHalfUnits - sumNat
                 while (slack > 0) {
-                    val bestJ = stretchable.maxByOrNull { j ->
-                        metrics[start + j].natPx - spans[j] * halfSlotW
-                    } ?: break
-                    spans[bestJ] += 1
+                    var bestJ = -1
+                    var bestScore = Float.NEGATIVE_INFINITY
+                    for (j in 0 until k) {
+                        val m = metrics[start + j]
+                        if (m.isFixedSingleChar) continue
+                        val score = m.natPx - spansBuf[j] * halfSlotW
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestJ = j
+                        }
+                    }
+                    if (bestJ < 0) break
+                    spansBuf[bestJ] += 1
                     slack--
                 }
             }
-            val slackRatio = (capHalfUnits - sumNat).toDouble() / capHalfUnits.toDouble()
-            val unfilledPenalty = if (slack > 0 && stretchable.isEmpty()) 25.0 else 0.0
-            (slackRatio * 10.0).pow(2) + 12.0 + unfilledPenalty
-        }
-        val cells = buildCellsFromSpans(metrics, start, spans, fullWidthPx, totalHalfUnits, divW, minPad)
-        return FitResult(true, penalty, cells)
-    }
-
-    private fun buildSqueezedRow(
-        metrics: List<CandMetrics>,
-        start: Int,
-        k: Int,
-        capHalfUnits: Int,
-        sumNat: Int,
-        sumMin: Int,
-        fullWidthPx: Int,
-        totalHalfUnits: Int,
-        divW: Int,
-        minPad: Int,
-    ): FitResult {
-        val spans = IntArray(k) { j -> metrics[start + j].natSpan }
-        var deficit = sumNat - capHalfUnits
-        while (deficit > 0) {
-            val bestJ = (0 until k)
-                .filter { j -> spans[j] > metrics[start + j].minSpan }
-                .maxByOrNull { j -> spans[j] - metrics[start + j].minSpan }
-                ?: break
-            spans[bestJ] -= 1
-            deficit--
+        } else {
+            computeSqueezedSpans(metrics, start, k, sumNat - capHalfUnits, spansBuf)
         }
 
-        val totalFlex = (sumNat - sumMin).coerceAtLeast(1)
-        val squeezeRatio = (sumNat - capHalfUnits).toDouble() / totalFlex.toDouble()
-        val penalty = (squeezeRatio * 8.0).pow(2) + 12.0
-        val cells = buildCellsFromSpans(metrics, start, spans, fullWidthPx, totalHalfUnits, divW, minPad)
-        return FitResult(true, penalty, cells)
-    }
-
-    private fun buildCellsFromSpans(
-        metrics: List<CandMetrics>,
-        start: Int,
-        spans: IntArray,
-        fullWidthPx: Int,
-        totalHalfUnits: Int,
-        divW: Int,
-        minPad: Int,
-    ): List<CandidateBarView.PackedCell> {
-        val k = spans.size
         val cells = ArrayList<CandidateBarView.PackedCell>(k)
         var g = 0
         for (j in 0 until k) {
             val m = metrics[start + j]
-            val nextG = g + spans[j]
+            val nextG = g + spansBuf[j]
             val spanPx = gridX(fullWidthPx, totalHalfUnits, nextG) - gridX(fullWidthPx, totalHalfUnits, g)
             val cellW = if (j < k - 1) (spanPx - divW).coerceAtLeast(1) else spanPx.coerceAtLeast(1)
-            val scale = if (m.isFixedSingleChar || m.textW <= 0f || cellW >= m.natPx) {
-                1.0f
-            } else {
-                val minScale = if (k == 1) 0.45f else MIN_CHOTAI_SCALE
-                ((cellW - m.descW - minPad).toFloat() / m.textW).coerceIn(minScale, 1.0f)
-            }
+            val scale = computeTextScaleX(m, cellW, k, minPad)
             cells.add(CandidateBarView.PackedCell(m.index, m.item, cellW, scale))
             g = nextG
         }
         return cells
+    }
+
+    private fun computeTextScaleX(
+        m: CandMetrics,
+        cellW: Int,
+        rowItemCount: Int,
+        minPad: Int,
+    ): Float {
+        if (m.isFixedSingleChar || m.textW <= 0f || cellW >= m.natPx) {
+            return 1.0f
+        }
+        val minScale = if (rowItemCount == 1) 0.45f else MIN_CHOTAI_SCALE
+        return ((cellW - m.descW - minPad).toFloat() / m.textW).coerceIn(minScale, 1.0f)
     }
 }
