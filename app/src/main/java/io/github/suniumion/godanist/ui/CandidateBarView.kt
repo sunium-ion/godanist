@@ -69,7 +69,12 @@ class CandidateBarView @JvmOverloads constructor(
     private var items: List<MozcCandidateItem> = emptyList()
     private var packedRows: List<List<PackedCell>> = emptyList()
     private var focusedIndex: Int = -1
+    private val density = resources.displayMetrics.density
     private var customTypeface: Typeface? = null
+    private var currentInlineViews: List<View> = emptyList()
+    private var clipboardSuggestionTexts: List<String> = emptyList()
+    private var onClipboardSuggestionSelect: (String) -> Unit = {}
+    private var onClipboardSuggestionDismiss: () -> Unit = {}
 
     private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -87,8 +92,22 @@ class CandidateBarView @JvmOverloads constructor(
     private val incognitoBtn: ImageButton
     private val recyclerView: RecyclerView
     private val expandBtn: ImageButton
-    private val singleRowAdapter = SingleRowAdapter()
-    private val rowGroupedAdapter = RowGroupedCandidateAdapter()
+    private val singleRowAdapter = SingleRowCandidateAdapter(
+        itemsProvider = { items },
+        focusedIndexProvider = { focusedIndex },
+        paletteProvider = { palette },
+        typefaceProvider = { customTypeface },
+        onCandidateClick = { onCandidateClick(it) },
+        onCandidateLongClick = { onCandidateLongClick(it) },
+    )
+    private val rowGroupedAdapter = RowGroupedCandidateAdapter(
+        packedRowsProvider = { packedRows },
+        focusedIndexProvider = { focusedIndex },
+        paletteProvider = { palette },
+        typefaceProvider = { customTypeface },
+        onCandidateClick = { onCandidateClick(it) },
+        onCandidateLongClick = { onCandidateLongClick(it) },
+    )
 
     init {
         setPadding(dp(4), dp(2), dp(4), dp(2))
@@ -196,6 +215,9 @@ class CandidateBarView @JvmOverloads constructor(
     fun setKeyboardFont(typeface: Typeface?) {
         customTypeface = typeface
         measurePaint.typeface = Typeface.create(typeface ?: Typeface.SANS_SERIF, Typeface.BOLD)
+        if (currentInlineViews.isEmpty() && clipboardSuggestionTexts.isNotEmpty()) {
+            rebuildInlineRow()
+        }
         if (activeLayoutMode != LayoutMode.SINGLE_ROW) {
             rebuildRows()
             rowGroupedAdapter.notifyDataSetChanged()
@@ -231,36 +253,137 @@ class CandidateBarView @JvmOverloads constructor(
     val hasCandidates: Boolean
         get() = items.isNotEmpty()
 
-    private var currentInlineViews: List<View> = emptyList()
-
     fun setInlineSuggestions(views: List<View>) {
         if (views.size == currentInlineViews.size && views.indices.all { views[it] === currentInlineViews[it] }) {
             updateQuickMenuVisibility()
             return
         }
         currentInlineViews = views
+        rebuildInlineRow()
+        updateQuickMenuVisibility()
+    }
+
+    fun clearInlineSuggestions() {
+        if (currentInlineViews.isNotEmpty()) {
+            setInlineSuggestions(emptyList())
+        }
+    }
+
+    fun setClipboardSuggestions(
+        texts: List<String>,
+        onSelect: (String) -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        clipboardSuggestionTexts = texts
+        onClipboardSuggestionSelect = onSelect
+        onClipboardSuggestionDismiss = onDismiss
+        if (currentInlineViews.isEmpty()) {
+            rebuildInlineRow()
+            updateQuickMenuVisibility()
+        }
+    }
+
+    fun clearClipboardSuggestions() {
+        if (clipboardSuggestionTexts.isEmpty()) return
+        clipboardSuggestionTexts = emptyList()
+        if (currentInlineViews.isEmpty()) {
+            rebuildInlineRow()
+            updateQuickMenuVisibility()
+        }
+    }
+
+    private fun rebuildInlineRow() {
         inlineRow.removeAllViews()
-        for (view in views) {
-            val existingLp = view.layoutParams
-            val w = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
-            val h = existingLp?.height?.takeIf { it > 0 } ?: dp(38)
-            (view.parent as? ViewGroup)?.removeView(view)
+        if (currentInlineViews.isNotEmpty()) {
+            for (view in currentInlineViews) {
+                val existingLp = view.layoutParams
+                val w = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                val h = existingLp?.height?.takeIf { it > 0 } ?: dp(38)
+                (view.parent as? ViewGroup)?.removeView(view)
+                inlineRow.addView(
+                    view,
+                    LinearLayout.LayoutParams(w, h).apply {
+                        marginStart = dp(4)
+                        marginEnd = dp(4)
+                    },
+                )
+            }
+            inlineScrollView.scrollTo(0, 0)
+            return
+        }
+
+        if (clipboardSuggestionTexts.isEmpty()) return
+
+        val dismissBtn = TextView(context).apply {
+            text = "✕"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(palette.toolbarIcon)
+            contentDescription = context.getString(R.string.clipboard_dismiss_inline)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ColorUtils.setAlphaComponent(palette.specialKey, 150))
+            }
+            setOnClickListener { onClipboardSuggestionDismiss() }
+        }
+        inlineRow.addView(
+            dismissBtn,
+            LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                marginStart = dp(2)
+                marginEnd = dp(4)
+            },
+        )
+
+        val baseTf = customTypeface ?: Typeface.SANS_SERIF
+        clipboardSuggestionTexts.forEachIndexed { idx, rawText ->
+            val displayText = rawText.replace(Regex("\\s+"), " ").trim()
+            val chip = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(4), dp(12), dp(4))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(palette.candidateHighlight)
+                    setStroke(dp(1).coerceAtLeast(1), palette.candidateDivider)
+                }
+                setOnClickListener { onClipboardSuggestionSelect(rawText) }
+            }
+            if (idx == 0) {
+                val icon = ImageView(context).apply {
+                    setImageResource(R.drawable.ic_clipboard_24)
+                    setColorFilter(palette.toolbarIcon)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                chip.addView(
+                    icon,
+                    LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                        marginEnd = dp(5)
+                    },
+                )
+            }
+            val label = TextView(context).apply {
+                text = displayText
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(200)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTextColor(palette.text)
+                typeface = baseTf
+            }
+            chip.addView(label)
             inlineRow.addView(
-                view,
-                LinearLayout.LayoutParams(w, h).apply {
-                    marginStart = dp(4)
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    dp(32),
+                ).apply {
+                    marginStart = dp(2)
                     marginEnd = dp(4)
                 },
             )
         }
         inlineScrollView.scrollTo(0, 0)
-        updateQuickMenuVisibility()
-    }
-
-    fun clearInlineSuggestions() {
-        if (inlineRow.childCount > 0 || currentInlineViews.isNotEmpty()) {
-            setInlineSuggestions(emptyList())
-        }
     }
 
     fun submitCandidates(candidates: List<MozcCandidateItem>, focusedIndex: Int = -1) {
@@ -402,6 +525,9 @@ class CandidateBarView @JvmOverloads constructor(
         }
         singleRowAdapter.notifyDataSetChanged()
         rowGroupedAdapter.notifyDataSetChanged()
+        if (currentInlineViews.isEmpty() && clipboardSuggestionTexts.isNotEmpty()) {
+            rebuildInlineRow()
+        }
     }
 
     private fun updateIncognitoButtonStyle() {
@@ -432,178 +558,7 @@ class CandidateBarView @JvmOverloads constructor(
             setOnClickListener { onClick() }
         }
 
-    private inner class SingleRowAdapter : RecyclerView.Adapter<SingleCandidateHolder>() {
-        override fun getItemCount(): Int = items.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SingleCandidateHolder {
-            val container = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dp(38),
-                )
-            }
-            val tv = TextView(parent.context).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                minWidth = dp(52)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setPadding(dp(14), dp(5), dp(14), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT,
-                    dp(34),
-                ).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                }
-            }
-            val divider = View(parent.context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), dp(18))
-            }
-            container.addView(tv)
-            container.addView(divider)
-            return SingleCandidateHolder(container, tv, divider)
-        }
-
-        override fun onBindViewHolder(holder: SingleCandidateHolder, position: Int) {
-            val item = items[position]
-            val isFocused = position == focusedIndex || (focusedIndex < 0 && position == 0)
-            holder.textView.text = if (item.description.isNotEmpty()) {
-                SpannableStringBuilder(item.value).apply {
-                    val start = length
-                    append(" ").append(item.description)
-                    setSpan(RelativeSizeSpan(0.62f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(ForegroundColorSpan(palette.subText), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            } else {
-                item.value
-            }
-            holder.textView.setTextColor(palette.text)
-            val baseTf = customTypeface ?: Typeface.SANS_SERIF
-            holder.textView.typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
-            holder.textView.background = if (isFocused) {
-                GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(palette.candidateHighlight)
-                }
-            } else {
-                null
-            }
-            holder.textView.setOnClickListener { onCandidateClick(item) }
-            holder.textView.setOnLongClickListener {
-                onCandidateLongClick(item)
-                true
-            }
-            holder.divider.setBackgroundColor(palette.candidateDivider)
-            holder.divider.isVisible = position < items.lastIndex
-        }
-    }
-
-    private inner class RowGroupedCandidateAdapter : RecyclerView.Adapter<RowHolder>() {
-        override fun getItemCount(): Int = packedRows.size
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowHolder {
-            val wrapper = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(38),
-                )
-            }
-            val row = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                layoutParams = LinearLayout.LayoutParams(
-                    LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                )
-            }
-            wrapper.addView(row)
-            return RowHolder(wrapper, row)
-        }
-
-        override fun onBindViewHolder(holder: RowHolder, position: Int) {
-            val rowLayout = holder.rowLayout
-            rowLayout.removeAllViews()
-            rowLayout.setPadding(0, 0, 0, 0)
-            val rowItems = packedRows[position]
-            val divW = dp(1).coerceAtLeast(1)
-            rowItems.forEachIndexed { idxInRow, cellSpec ->
-                val isFocused = cellSpec.index == focusedIndex || (focusedIndex < 0 && cellSpec.index == 0)
-                val cell = LinearLayout(rowLayout.context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(4), dp(2), dp(4), dp(2))
-                    layoutParams = LinearLayout.LayoutParams(
-                        cellSpec.widthPx,
-                        dp(30),
-                    )
-                    background = if (isFocused) {
-                        GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(palette.candidateHighlight)
-                        }
-                    } else {
-                        null
-                    }
-                    setOnClickListener { onCandidateClick(cellSpec.item) }
-                    setOnLongClickListener {
-                        onCandidateLongClick(cellSpec.item)
-                        true
-                    }
-                }
-                val tv = TextView(rowLayout.context).apply {
-                    text = cellSpec.item.value
-                    setTextColor(palette.text)
-                    val baseTf = customTypeface ?: Typeface.SANS_SERIF
-                    typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    textScaleX = cellSpec.textScaleX
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                }
-                cell.addView(tv)
-                if (cellSpec.item.description.isNotEmpty()) {
-                    val desc = TextView(rowLayout.context).apply {
-                        text = cellSpec.item.description
-                        setTextColor(palette.subText)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        maxWidth = dp(72)
-                        setPadding(dp(3), dp(6), 0, 0)
-                    }
-                    cell.addView(desc)
-                }
-                rowLayout.addView(cell)
-
-                if (idxInRow < rowItems.lastIndex) {
-                    val vDiv = View(rowLayout.context).apply {
-                        setBackgroundColor(palette.candidateDivider)
-                        layoutParams = LinearLayout.LayoutParams(divW, dp(18))
-                    }
-                    rowLayout.addView(vDiv)
-                }
-            }
-        }
-    }
-
-    private class SingleCandidateHolder(
-        view: View,
-        val textView: TextView,
-        val divider: View,
-    ) : RecyclerView.ViewHolder(view)
-
-    private class RowHolder(
-        view: View,
-        val rowLayout: LinearLayout,
-    ) : RecyclerView.ViewHolder(view)
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * density).toInt()
 
     companion object {
         internal fun packIntoJustifiedRows(

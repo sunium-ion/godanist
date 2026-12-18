@@ -33,9 +33,9 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.ime.GodanistImeService
-import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
-import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
-import io.github.suniumion.godanist.keyboard.SymbolKeyboardView
+import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
+import io.github.suniumion.godanist.prediction.EnglishWordPredictor
+import io.github.suniumion.godanist.keyboard.symbol.SymbolHistoryStore
 import io.github.suniumion.godanist.mozc.MozcDataInitializer
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
@@ -366,7 +366,7 @@ class SettingsActivity : AppCompatActivity() {
                     NextWordHistoryStore.getInstance(appCtx).clear()
                     appCtx.getSharedPreferences(EnglishWordPredictor.PREFS_NAME, MODE_PRIVATE)
                         .edit().clear().apply()
-                    appCtx.getSharedPreferences(SymbolKeyboardView.PREFS_NAME, MODE_PRIVATE)
+                    appCtx.getSharedPreferences(SymbolHistoryStore.PREFS_NAME, MODE_PRIVATE)
                         .edit().clear().apply()
                     prefs.learningClearedAt = System.currentTimeMillis()
                     mozc.clearLearningHistory {
@@ -472,6 +472,10 @@ class SettingsActivity : AppCompatActivity() {
             <p>BSD-3-Clause / Apache License, Version 2.0</p>
             <h3>Inter Font</h3>
             <p>SIL Open Font License 1.1 &mdash; Rasmus Andersson</p>
+            <h3>libphonenumber</h3>
+            <p>Apache License, Version 2.0 &mdash; Google</p>
+            <h3>autolink-java</h3>
+            <p>MIT License &mdash; Robin Stocker</p>
             <hr/>
             $mozcCredits
             </body></html>

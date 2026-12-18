@@ -6,6 +6,7 @@ import android.content.Context
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import io.github.suniumion.godanist.extract.OtpCodeExtractor
 import io.github.suniumion.godanist.settings.PreferencesRepository
 
 class OtpNotificationListenerService : NotificationListenerService() {
@@ -22,7 +23,7 @@ class OtpNotificationListenerService : NotificationListenerService() {
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
 
-        val code = OtpExtractor.extract(title, text, bigText, subText) ?: return
+        val code = OtpCodeExtractor.extract(title, text, bigText, subText) ?: return
         OtpNotificationStore.offer(code = code, sourcePackage = sbn.packageName)
     }
 

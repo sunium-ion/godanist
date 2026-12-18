@@ -1,3 +1,4 @@
 -keep class com.google.android.apps.inputmethod.libs.mozc.session.MozcJni { *; }
 -keep class org.mozc.android.inputmethod.japanese.protobuf.** { *; }
 -dontwarn com.google.protobuf.**
+-keeppackagenames com.google.i18n.phonenumbers.**

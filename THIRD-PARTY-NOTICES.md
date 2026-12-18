@@ -23,3 +23,11 @@ Godanist incorporates the following third-party open-source components:
 ## 5. Inter Font (`rsms/inter`)
 - **License**: SIL Open Font License, Version 1.1
 - **Source**: https://github.com/rsms/inter
+
+## 6. Google libphonenumber (`google/libphonenumber`)
+- **License**: Apache License, Version 2.0
+- **Source**: https://github.com/google/libphonenumber
+
+## 7. autolink-java (`robinst/autolink-java`)
+- **License**: MIT License
+- **Source**: https://github.com/robinst/autolink-java

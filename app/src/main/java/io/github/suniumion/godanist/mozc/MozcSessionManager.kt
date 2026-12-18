@@ -3,10 +3,6 @@ package io.github.suniumion.godanist.mozc
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.BackgroundColorSpan
-import android.text.style.UnderlineSpan
 import com.google.android.apps.inputmethod.libs.mozc.session.MozcJni
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Capability
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Command
@@ -17,7 +13,6 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Input
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Output
-import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Preedit
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request.SpecialRomanjiTable
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.SessionCommand
@@ -25,40 +20,6 @@ import org.mozc.android.inputmethod.japanese.protobuf.ProtoConfig.Config
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
-
-data class MozcCandidateItem(
-    val id: Int,
-    val value: String,
-    val description: String = "",
-    val isSyntheticNwp: Boolean = false,
-    val isEnglishPrediction: Boolean = false,
-    val isOtpCandidate: Boolean = false,
-    val learnedHistoryKey: String? = null,
-)
-
-data class MozcUiSnapshot(
-    val consumed: Boolean,
-    val preeditText: CharSequence?,
-    val rawPreedit: String,
-    val hasPreedit: Boolean,
-    val pendingTailAscii: String,
-    val committedText: String?,
-    val deletePrecedingLength: Int,
-    val candidates: List<MozcCandidateItem>,
-    val focusedCandidateIndex: Int,
-    val isZeroQuery: Boolean,
-    val isNwpContext: Boolean = false,
-    val unconsumedFallbackAction: FallbackAction? = null,
-    val unconsumedLiteralText: String? = null,
-) {
-    enum class FallbackAction {
-        BACKSPACE,
-        ENTER,
-        SPACE,
-        CURSOR_LEFT,
-        CURSOR_RIGHT,
-    }
-}
 
 class MozcSessionManager internal constructor(
     context: Context,
@@ -612,87 +573,19 @@ class MozcSessionManager internal constructor(
         isNwpRequest: Boolean = false,
         unconsumedLiteralText: String? = null,
     ): MozcUiSnapshot {
-        val rawPreeditBuilder = StringBuilder()
-        var spannablePreedit: SpannableStringBuilder? = null
-        var segmentCount = 0
-        var highlightedIndex = -1
-        if (output.hasPreedit() && output.preedit.segmentCount > 0) {
-            segmentCount = output.preedit.segmentCount
-            val sb = SpannableStringBuilder()
-            output.preedit.segmentList.forEachIndexed { idx, seg ->
-                val start = sb.length
-                val text = seg.value
-                sb.append(text)
-                rawPreeditBuilder.append(text)
-                val end = sb.length
-                when (seg.annotation) {
-                    Preedit.Segment.Annotation.HIGHLIGHT -> {
-                        highlightedIndex = idx
-                        sb.setSpan(BackgroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    Preedit.Segment.Annotation.UNDERLINE -> {
-                        sb.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    else -> Unit
-                }
-            }
-            spannablePreedit = sb
-        }
-        lastSegmentCount = segmentCount
-        lastHighlightedSegmentIndex = highlightedIndex
-
-        val rawPreedit = rawPreeditBuilder.toString()
-        val pendingTail = extractPendingTailAscii(rawPreedit)
-        lastPendingTailAscii = pendingTail
-
-        val committed = committedOverride ?: if (output.hasResult() && output.result.value.isNotEmpty()) {
-            output.result.value
-        } else {
-            null
-        }
-
-        val deletePreceding = if (output.hasDeletionRange() && output.deletionRange.length > 0) {
-            output.deletionRange.length
-        } else {
-            0
-        }
-
-        val candidateList = if (output.hasAllCandidateWords()) output.allCandidateWords else null
-        val candidates = candidateList?.candidatesList?.map { cw ->
-            val rawDesc = if (cw.hasAnnotation()) cw.annotation.description else ""
-            MozcCandidateItem(
-                id = cw.id,
-                value = cw.value,
-                description = CandidateAnnotationFormatter.format(cw.value, rawDesc),
-            )
-        }.orEmpty()
-        val focusedIdx = if (candidateList != null && candidateList.hasFocusedIndex()) {
-            candidateList.focusedIndex
-        } else {
-            -1
-        }
-        lastFocusedCandidateId = when {
-            focusedIdx in candidates.indices -> candidates[focusedIdx].id
-            candidates.isNotEmpty() -> candidates.first().id
-            else -> -1
-        }
-
-        return MozcUiSnapshot(
-            consumed = output.consumed,
-            preeditText = spannablePreedit,
-            rawPreedit = rawPreedit,
-            hasPreedit = rawPreedit.isNotEmpty(),
-            pendingTailAscii = pendingTail,
-            committedText = committed,
-            deletePrecedingLength = deletePreceding,
-            candidates = candidates,
-            focusedCandidateIndex = focusedIdx,
-            isZeroQuery = rawPreedit.isEmpty() && candidates.isNotEmpty(),
-            isNwpContext = rawPreedit.isEmpty() && (isNwpRequest || committed != null),
+        val result = MozcSnapshotConverter.toSnapshot(
+            output = output,
+            highlightColor = highlightColor,
+            committedOverride = committedOverride,
             unconsumedFallbackAction = unconsumedFallbackAction,
+            isNwpRequest = isNwpRequest,
             unconsumedLiteralText = unconsumedLiteralText,
         )
+        lastSegmentCount = result.segmentCount
+        lastHighlightedSegmentIndex = result.highlightedSegmentIndex
+        lastPendingTailAscii = result.pendingTailAscii
+        lastFocusedCandidateId = result.focusedCandidateId
+        return result.snapshot
     }
 
     companion object {
@@ -704,21 +597,7 @@ class MozcSessionManager internal constructor(
                 instance ?: MozcSessionManager(context.applicationContext).also { instance = it }
             }
 
-        internal fun extractPendingTailAscii(rawPreedit: String): String {
-            if (rawPreedit.isEmpty()) return ""
-            var i = rawPreedit.length
-            while (i > 0) {
-                val c = rawPreedit[i - 1]
-                if (c in 'a'..'z' || c in 'ａ'..'ｚ') {
-                    i--
-                } else {
-                    break
-                }
-            }
-            if (i == rawPreedit.length) return ""
-            return rawPreedit.substring(i).map { c ->
-                if (c in 'ａ'..'ｚ') (c.code - 0xFEE0).toChar() else c
-            }.joinToString("")
-        }
+        internal fun extractPendingTailAscii(rawPreedit: String): String =
+            MozcSnapshotConverter.extractPendingTailAscii(rawPreedit)
     }
 }

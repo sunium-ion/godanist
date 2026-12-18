@@ -80,7 +80,7 @@
 
     <string name="settings_section_about">アプリとライセンス</string>
     <string name="settings_licenses_title">オープンソースライセンス</string>
-    <string name="settings_licenses_summary">Godanist (MIT), Mozc (BSD-3-Clause), SudachiDict (Apache-2.0), Inter (OFL-1.1)</string>
+    <string name="settings_licenses_summary">Godanist (MIT), Mozc (BSD-3-Clause), SudachiDict (Apache-2.0), Inter (OFL-1.1), libphonenumber (Apache-2.0), autolink-java (MIT)</string>
     <string name="settings_version_title">バージョン</string>
 
     <string name="user_dict_title">ユーザー辞書</string>
@@ -104,4 +104,10 @@
     <string name="one_handed_exit">通常モードに戻す</string>
     <string name="one_handed_switch_side">反対側に移動</string>
     <string name="one_handed_resize">倍率を変更</string>
+    <string name="clipboard_edit_title">クリップボードを編集</string>
+    <string name="clipboard_edit_hint">テキストを入力</string>
+    <string name="clipboard_edit_save">保存</string>
+    <string name="clipboard_edit_cancel">キャンセル</string>
+    <string name="clipboard_edit_button_desc">編集</string>
+    <string name="clipboard_dismiss_inline">候補を閉じる</string>
 </resources>

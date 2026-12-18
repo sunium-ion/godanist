@@ -1,24 +1,21 @@
 package io.github.suniumion.godanist.ime
 
-import android.app.AlertDialog
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
@@ -28,29 +25,31 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import io.github.suniumion.godanist.R
+import io.github.suniumion.godanist.clipboard.ClipboardEditPopupView
+import io.github.suniumion.godanist.clipboard.ClipboardEntry
+import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
+import io.github.suniumion.godanist.clipboard.ClipboardKeyboardView
 import io.github.suniumion.godanist.godan.GodanCommand
 import io.github.suniumion.godanist.godan.GodanKeyboardView
-import io.github.suniumion.godanist.keyboard.ClipboardHistoryStore
-import io.github.suniumion.godanist.keyboard.ClipboardKeyboardView
-import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
-import io.github.suniumion.godanist.keyboard.FlickCommand
-import io.github.suniumion.godanist.keyboard.FlickKeyboardMode
-import io.github.suniumion.godanist.keyboard.FlickKeyboardView
-import io.github.suniumion.godanist.keyboard.NumberCommand
-import io.github.suniumion.godanist.keyboard.NumberKeyboardView
-import io.github.suniumion.godanist.keyboard.NumberPadMode
-import io.github.suniumion.godanist.keyboard.QwertyCommand
-import io.github.suniumion.godanist.keyboard.QwertyKeyboardView
-import io.github.suniumion.godanist.keyboard.QwertyMode
-import io.github.suniumion.godanist.keyboard.SymbolCommand
-import io.github.suniumion.godanist.keyboard.SymbolKeyboardView
-import io.github.suniumion.godanist.keyboard.TextEditingCommand
-import io.github.suniumion.godanist.keyboard.TextEditingKeyboardView
+import io.github.suniumion.godanist.keyboard.flick.FlickCommand
+import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardMode
+import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView
+import io.github.suniumion.godanist.keyboard.number.NumberCommand
+import io.github.suniumion.godanist.keyboard.number.NumberKeyboardView
+import io.github.suniumion.godanist.keyboard.number.NumberPadMode
+import io.github.suniumion.godanist.keyboard.qwerty.QwertyCommand
+import io.github.suniumion.godanist.keyboard.qwerty.QwertyKeyboardView
+import io.github.suniumion.godanist.keyboard.qwerty.QwertyMode
+import io.github.suniumion.godanist.keyboard.symbol.SymbolCommand
+import io.github.suniumion.godanist.keyboard.symbol.SymbolKeyboardView
+import io.github.suniumion.godanist.keyboard.editing.TextEditingCommand
+import io.github.suniumion.godanist.keyboard.editing.TextEditingKeyboardView
 import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcSessionManager
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import io.github.suniumion.godanist.otp.OtpNotificationStore
+import io.github.suniumion.godanist.prediction.EnglishWordPredictor
 import io.github.suniumion.godanist.settings.ClipboardRetention
 import io.github.suniumion.godanist.settings.EnglishKeyboardMode
 import io.github.suniumion.godanist.settings.JapaneseKeyboardMode
@@ -61,7 +60,9 @@ import io.github.suniumion.godanist.settings.ThemeMode
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import io.github.suniumion.godanist.theme.KeyboardFontResolver
+import io.github.suniumion.godanist.theme.ThemePaletteResolver
 import io.github.suniumion.godanist.ui.CandidateBarView
+import io.github.suniumion.godanist.ui.dp
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.CompositionMode
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.KeyEvent.SpecialKey
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Request.SpecialRomanjiTable
@@ -88,7 +89,9 @@ class GodanistImeService : InputMethodService(),
     private lateinit var clipboardStore: ClipboardHistoryStore
     private lateinit var englishPredictor: EnglishWordPredictor
 
-    private lateinit var rootContainer: FrameLayout
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var keyboardAreaFrame: FrameLayout
+    private lateinit var clipboardEditPopup: ClipboardEditPopupView
     private lateinit var scaledImeContainer: ScaledImeContainer
     private lateinit var imeShell: LinearLayout
     private lateinit var candidateBar: CandidateBarView
@@ -111,13 +114,15 @@ class GodanistImeService : InputMethodService(),
     private val predictionCoordinator = ImePredictionCoordinator()
     private val inlineAutofill = ImeInlineAutofillController()
     private val selectionController = ImeTextSelectionController()
+    private val clipboardEditController = ImeClipboardEditController(editorSync)
+    private val deleteDialog = ImeCandidateDeleteDialog()
+    private lateinit var feedbackController: ImeFeedbackController
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var deleteRepeatRunnable: Runnable? = null
-    private var lastHapticMs: Long = 0L
     private var lastActionWasEnglish12KeyChar: Boolean = false
     private var isTemporaryIncognito: Boolean = false
-    private var activeDeleteDialog: AlertDialog? = null
+    private var pendingClipboardSuggestions: List<String> = emptyList()
+    private var pendingClipboardAtMs: Long = 0L
 
     private val otpStoreListener: () -> Unit = {
         if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
@@ -132,6 +137,7 @@ class GodanistImeService : InputMethodService(),
     override fun onCreate() {
         super.onCreate()
         prefs = PreferencesRepository(this)
+        feedbackController = ImeFeedbackController(this, prefs)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
         OtpNotificationStore.addListener(otpStoreListener)
         nextWordHistory = NextWordHistoryStore.getInstance(this)
@@ -150,6 +156,11 @@ class GodanistImeService : InputMethodService(),
                     }
                 }
             }
+            onRecorded = { recordedTexts ->
+                mainHandler.post {
+                    offerClipboardInlineSuggestions(recordedTexts)
+                }
+            }
             if (clipboardEnabled) {
                 startObserving()
             } else {
@@ -164,7 +175,28 @@ class GodanistImeService : InputMethodService(),
     }
 
     override fun onCreateInputView(): View {
-        rootContainer = FrameLayout(this)
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = null
+        }
+        clipboardEditPopup = ClipboardEditPopupView(this).apply {
+            onSave = { _, _ -> closeClipboardEditor(save = true, returnToClipboard = true) }
+            onCancel = { closeClipboardEditor(save = false, returnToClipboard = true) }
+            onKeyTouchFeedback = { performKeyFeedback() }
+            onUserCursorMoved = { offset ->
+                finishAndResetComposition()
+                predictionCoordinator.resetChain()
+                selectionController.reset()
+                if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+                editorSync.handleUpdateSelection(offset, offset, -1, -1)
+            }
+        }
+        rootContainer.addView(
+            clipboardEditPopup,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        keyboardAreaFrame = FrameLayout(this)
         imeShell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         candidateBar = createCandidateBar()
         keyboardContainer = FrameLayout(this)
@@ -193,7 +225,7 @@ class GodanistImeService : InputMethodService(),
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
         }
-        rootContainer.addView(
+        keyboardAreaFrame.addView(
             scaledImeContainer,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
@@ -216,9 +248,13 @@ class GodanistImeService : InputMethodService(),
                 performKeyFeedback()
             }
         }
-        rootContainer.addView(
+        keyboardAreaFrame.addView(
             oneHandedSidePanel,
             FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END),
+        )
+        rootContainer.addView(
+            keyboardAreaFrame,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
@@ -229,6 +265,7 @@ class GodanistImeService : InputMethodService(),
 
         applyAllPreferences()
         updateActiveLayerViews()
+        refreshClipboardInlineSuggestions()
         return rootContainer
     }
 
@@ -272,14 +309,18 @@ class GodanistImeService : InputMethodService(),
         }
         onOpenClipboard = {
             performKeyFeedback()
-            finishAndResetComposition()
-            clipboardStore.syncFromSystemClipboard()
-            if (activeLayer != ActiveLayer.CLIPBOARD) {
-                layerBeforeClipboard = underlyingTextLayer(activeLayer)
-                activeLayer = ActiveLayer.CLIPBOARD
-                updateActiveLayerViews()
+            if (clipboardEditController.isEditing) {
+                closeClipboardEditor(save = false, returnToClipboard = true)
             } else {
-                clipboardView.refresh()
+                finishAndResetComposition()
+                clipboardStore.syncFromSystemClipboard()
+                if (activeLayer != ActiveLayer.CLIPBOARD) {
+                    layerBeforeClipboard = underlyingTextLayer(activeLayer)
+                    activeLayer = ActiveLayer.CLIPBOARD
+                    updateActiveLayerViews()
+                } else {
+                    clipboardView.refresh()
+                }
             }
         }
         onOpenTextEditing = {
@@ -406,6 +447,7 @@ class GodanistImeService : InputMethodService(),
         clipboardView = ClipboardKeyboardView(this).apply {
             setStore(clipboardStore)
             onPasteText = { text -> commitLiteralText(text) }
+            onEditEntry = { entry -> openClipboardEditor(entry) }
             onBack = {
                 activeLayer = layerBeforeClipboard
                 updateActiveLayerViews()
@@ -462,6 +504,9 @@ class GodanistImeService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (clipboardEditController.isEditing) {
+            closeClipboardEditor(save = false, returnToClipboard = false)
+        }
         mozc.onSnapshot = ::applyMozcSnapshot
         editorSync.onStartInput(info)
         predictionCoordinator.resetChain()
@@ -480,19 +525,10 @@ class GodanistImeService : InputMethodService(),
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         val subtypeLocale = imm?.currentInputMethodSubtype?.locale.orEmpty()
         isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
-        val enterAction = EnterAction.fromEditorInfo(info)
-        if (::godanView.isInitialized) godanView.enterAction = enterAction
-        if (::flickView.isInitialized) flickView.enterAction = enterAction
-        if (::qwertyView.isInitialized) qwertyView.enterAction = enterAction
-        if (::symbolView.isInitialized) symbolView.enterAction = enterAction
-        if (::clipboardView.isInitialized) clipboardView.enterAction = enterAction
-        if (::textEditingView.isInitialized) {
-            textEditingView.enterAction = enterAction
-            textEditingView.selectionActive = false
-        }
+        applyEnterActionToKeyboards(EnterAction.fromEditorInfo(info))
         selectionController.reset()
-        if (::numberView.isInitialized) numberView.enterAction = enterAction
         clipboardStore.syncFromSystemClipboard()
+        refreshClipboardInlineSuggestions()
 
         val numberMode = NumberPadMode.fromInputType(info?.inputType ?: 0)
         if (numberMode != null) {
@@ -508,6 +544,14 @@ class GodanistImeService : InputMethodService(),
         applyAllPreferences()
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (::clipboardStore.isInitialized) {
+            clipboardStore.syncFromSystemClipboard()
+        }
+        refreshClipboardInlineSuggestions()
+    }
+
     override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
         super.onCurrentInputMethodSubtypeChanged(newSubtype)
         val locale = newSubtype?.locale.orEmpty()
@@ -518,13 +562,21 @@ class GodanistImeService : InputMethodService(),
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        dismissDeleteDialog()
+        clipboardEditController.resetBackFlag()
+        if (clipboardEditController.isEditing) {
+            closeClipboardEditor(save = false, returnToClipboard = false)
+        }
+        deleteDialog.dismiss()
         cancelAllKeyboardInputs()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        dismissDeleteDialog()
+        clipboardEditController.resetBackFlag()
+        if (clipboardEditController.isEditing) {
+            closeClipboardEditor(save = false, returnToClipboard = false)
+        }
+        deleteDialog.dismiss()
         cancelAllKeyboardInputs()
         setDeleteRepeat(false)
         predictionCoordinator.resetChain()
@@ -558,6 +610,22 @@ class GodanistImeService : InputMethodService(),
             }
         }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK &&
+            clipboardEditController.handleBackDown { closeClipboardEditor(save = false, returnToClipboard = true) }
+        ) {
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && clipboardEditController.handleBackUp()) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onUpdateSelection(
         oldSelStart: Int,
         oldSelEnd: Int,
@@ -567,13 +635,14 @@ class GodanistImeService : InputMethodService(),
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (clipboardEditController.isInputRouted) return
         when (editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT -> return
             ImeEditorSync.SelectionAction.RESET_ACTIVE_COMPOSITION -> {
                 predictionCoordinator.resetChain()
         selectionController.reset()
         if (::textEditingView.isInitialized) textEditingView.selectionActive = false
-                currentInputConnection?.finishComposingText()
+                activeInputConnection()?.finishComposingText()
                 mozc.revertAndReset()
                 setKeyboardsComposing(false)
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
@@ -637,9 +706,9 @@ class GodanistImeService : InputMethodService(),
     }
 
     override fun onDestroy() {
-        dismissDeleteDialog()
+        deleteDialog.dismiss()
         cancelAllKeyboardInputs()
-        setDeleteRepeat(false)
+        if (::feedbackController.isInitialized) feedbackController.cancel()
         clipboardStore.onChanged = {}
         clipboardStore.stopObserving()
         OtpNotificationStore.removeListener(otpStoreListener)
@@ -721,7 +790,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun handleFlickCaseToggle() {
-        val ic = currentInputConnection
+        val ic = activeInputConnection()
         val prev = if (lastActionWasEnglish12KeyChar) {
             ic?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull()
         } else {
@@ -760,12 +829,12 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun handleTextEditingCommand(cmd: TextEditingCommand) {
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         when (cmd) {
-            TextEditingCommand.CURSOR_LEFT -> selectionController.moveHorizontal(ic, -1, ::sendDownUpKeyEvents)
-            TextEditingCommand.CURSOR_RIGHT -> selectionController.moveHorizontal(ic, +1, ::sendDownUpKeyEvents)
-            TextEditingCommand.CURSOR_UP -> selectionController.moveVertical(ic, currentInputEditorInfo, -1, ::sendDownUpKeyEvents)
-            TextEditingCommand.CURSOR_DOWN -> selectionController.moveVertical(ic, currentInputEditorInfo, +1, ::sendDownUpKeyEvents)
+            TextEditingCommand.CURSOR_LEFT -> selectionController.moveHorizontal(ic, -1, ::dispatchActiveKeyEvent)
+            TextEditingCommand.CURSOR_RIGHT -> selectionController.moveHorizontal(ic, +1, ::dispatchActiveKeyEvent)
+            TextEditingCommand.CURSOR_UP -> selectionController.moveVertical(ic, activeEditorInfo(), -1, ::dispatchActiveKeyEvent)
+            TextEditingCommand.CURSOR_DOWN -> selectionController.moveVertical(ic, activeEditorInfo(), +1, ::dispatchActiveKeyEvent)
             TextEditingCommand.LINE_START -> selectionController.moveToBoundary(ic, toEnd = false)
             TextEditingCommand.LINE_END -> selectionController.moveToBoundary(ic, toEnd = true)
             TextEditingCommand.TOGGLE_SELECT -> selectionController.toggleSelection(ic)
@@ -858,14 +927,14 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun applyKanaModifier(kind: KanaModifierKind) {
-        val lastChar = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
+        val lastChar = activeInputConnection()?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
         val nextChar = KanaCharacterTransformer.transform(lastChar, kind) ?: return
         if (nextChar == lastChar) return
         if (editorSync.hasPreeditInEditor) {
             mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
             mozc.sendLiteralInJapaneseMode(nextChar.toString(), precedingTextIfStartingComposition())
         } else {
-            currentInputConnection?.deleteSurroundingText(1, 0)
+            activeInputConnection()?.deleteSurroundingText(1, 0)
             commitLiteralText(nextChar.toString())
         }
     }
@@ -878,7 +947,7 @@ class GodanistImeService : InputMethodService(),
         } else if (!snapshot.committedText.isNullOrEmpty()) {
             recordCommittedToken(snapshot.committedText)
         }
-        editorSync.applyMozcSnapshot(currentInputConnection, snapshot)
+        editorSync.applyMozcSnapshot(activeInputConnection(), snapshot)
         setKeyboardsComposing(snapshot.hasPreedit)
 
         if (::candidateBar.isInitialized) {
@@ -919,7 +988,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun commitLiteralText(text: String, resetHistoryChain: Boolean = true) {
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         if (resetHistoryChain) {
             predictionCoordinator.resetChain()
         selectionController.reset()
@@ -938,7 +1007,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun performEditorBackspace() {
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         predictionCoordinator.resetChain()
         selectionController.reset()
         if (::textEditingView.isInitialized) textEditingView.selectionActive = false
@@ -951,28 +1020,28 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun performEditorEnter() {
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         predictionCoordinator.resetChain()
         selectionController.reset()
         if (::textEditingView.isInitialized) textEditingView.selectionActive = false
         mozc.resetContext()
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
-        ImeEditorController.performEnter(ic, currentInputEditorInfo, ::sendDownUpKeyEvents)
+        ImeEditorController.performEnter(ic, activeEditorInfo(), ::dispatchActiveKeyEvent)
     }
 
     private fun moveEditorCursor(delta: Int) {
-        val ic = currentInputConnection ?: return
-        ImeEditorController.moveCursorHorizontal(ic, delta, ::sendDownUpKeyEvents)
+        val ic = activeInputConnection() ?: return
+        ImeEditorController.moveCursorHorizontal(ic, delta, ::dispatchActiveKeyEvent)
     }
 
     private fun moveEditorCursorVertical(deltaY: Int) {
-        val ic = currentInputConnection ?: return
-        ImeEditorController.moveCursorVertical(ic, currentInputEditorInfo, deltaY, ::sendDownUpKeyEvents)
+        val ic = activeInputConnection() ?: return
+        ImeEditorController.moveCursorVertical(ic, activeEditorInfo(), deltaY, ::dispatchActiveKeyEvent)
     }
 
     private fun finishAndResetComposition() {
         if (editorSync.hasPreeditInEditor) {
-            currentInputConnection?.finishComposingText()
+            activeInputConnection()?.finishComposingText()
             editorSync.clearComposingFlag()
             mozc.revertAndReset()
         } else {
@@ -980,6 +1049,67 @@ class GodanistImeService : InputMethodService(),
         }
         setKeyboardsComposing(false)
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+    }
+
+    private fun activeInputConnection(): InputConnection? =
+        clipboardEditController.activeInputConnection(currentInputConnection)
+
+    private fun activeEditorInfo(): EditorInfo? =
+        clipboardEditController.activeEditorInfo(currentInputEditorInfo)
+
+    private fun dispatchActiveKeyEvent(keyCode: Int) {
+        val popup = if (::clipboardEditPopup.isInitialized) clipboardEditPopup else null
+        clipboardEditController.dispatchKeyEvent(keyCode, popup, ::sendDownUpKeyEvents)
+    }
+
+    private fun applyEnterActionToKeyboards(enterAction: EnterAction) {
+        if (::godanView.isInitialized) godanView.enterAction = enterAction
+        if (::flickView.isInitialized) flickView.enterAction = enterAction
+        if (::qwertyView.isInitialized) qwertyView.enterAction = enterAction
+        if (::symbolView.isInitialized) symbolView.enterAction = enterAction
+        if (::clipboardView.isInitialized) clipboardView.enterAction = enterAction
+        if (::textEditingView.isInitialized) {
+            textEditingView.enterAction = enterAction
+            textEditingView.selectionActive = false
+        }
+        if (::numberView.isInitialized) numberView.enterAction = enterAction
+    }
+
+    private fun openClipboardEditor(entry: ClipboardEntry) {
+        if (!::clipboardEditPopup.isInitialized) return
+        if (clipboardEditController.isEditing) {
+            closeClipboardEditor(save = false, returnToClipboard = false)
+        }
+        finishAndResetComposition()
+        predictionCoordinator.resetChain()
+        selectionController.reset()
+        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+
+        val info = clipboardEditController.open(entry, clipboardEditPopup)
+        editorSync.onStartInput(info)
+        applyEnterActionToKeyboards(EnterAction.NEWLINE)
+        activeLayer = underlyingTextLayer(layerBeforeClipboard)
+        updateActiveLayerViews()
+    }
+
+    private fun closeClipboardEditor(save: Boolean, returnToClipboard: Boolean) {
+        if (!clipboardEditController.isEditing) return
+        finishAndResetComposition()
+        val popup = if (::clipboardEditPopup.isInitialized) clipboardEditPopup else null
+        clipboardEditController.close(popup, save) { id, updated ->
+            clipboardStore.updateText(id, updated)
+        }
+
+        editorSync.onStartInput(currentInputEditorInfo)
+        predictionCoordinator.resetChain()
+        selectionController.reset()
+        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        applyEnterActionToKeyboards(EnterAction.fromEditorInfo(currentInputEditorInfo))
+
+        if (returnToClipboard && ::clipboardView.isInitialized) {
+            activeLayer = ActiveLayer.CLIPBOARD
+            updateActiveLayerViews()
+        }
     }
 
     private fun setKeyboardsComposing(composing: Boolean) {
@@ -991,7 +1121,7 @@ class GodanistImeService : InputMethodService(),
     private fun currentSpaceText(): String =
         if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " "
 
-    private fun isEffectiveIncognito(info: EditorInfo? = currentInputEditorInfo): Boolean =
+    private fun isEffectiveIncognito(info: EditorInfo? = activeEditorInfo()): Boolean =
         ImeEditorController.isIncognitoEditor(info, isTemporaryIncognito)
 
     private fun isEnglishTextLayer(): Boolean =
@@ -1060,8 +1190,11 @@ class GodanistImeService : InputMethodService(),
         if (!::rootContainer.isInitialized) return
         val palette = resolveCurrentPalette()
         val font = KeyboardFontResolver.resolve(this, prefs.keyboardFont)
-        rootContainer.setBackgroundColor(palette.background)
+        rootContainer.background = null
+        keyboardAreaFrame.setBackgroundColor(palette.background)
         imeShell.setBackgroundColor(palette.background)
+        clipboardEditPopup.setPalette(palette)
+        clipboardEditPopup.setKeyboardFont(font)
         candidateBar.setPalette(palette)
         candidateBar.setKeyboardFont(font)
         candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
@@ -1195,65 +1328,28 @@ class GodanistImeService : InputMethodService(),
         return dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
     }
 
-    private fun resolveCurrentPalette(): GboardDefaultPalette.Palette {
-        val sysDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        return when (prefs.themeMode) {
-            ThemeMode.DYNAMIC -> GboardDefaultPalette.dynamic(this, sysDark)
-            ThemeMode.LIGHT -> GboardDefaultPalette.light
-            ThemeMode.DARK -> GboardDefaultPalette.dark
-            ThemeMode.SYSTEM -> GboardDefaultPalette.forNightMode(sysDark)
-        }
-    }
+    private fun resolveCurrentPalette(): GboardDefaultPalette.Palette =
+        ThemePaletteResolver.resolve(this, prefs.themeMode)
 
     private fun setDeleteRepeat(active: Boolean) {
-        deleteRepeatRunnable?.let { mainHandler.removeCallbacks(it) }
-        deleteRepeatRunnable = null
-        if (!active) return
-        val runnable = object : Runnable {
-            override fun run() {
-                if ((activeLayer == ActiveLayer.GODAN || activeLayer == ActiveLayer.FLICK_JP) && editorSync.hasPreeditInEditor) {
-                    mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
-                } else {
-                    performEditorBackspace()
-                }
-                performStepFeedback()
-                mainHandler.postDelayed(this, 65L)
+        val host = if (::rootContainer.isInitialized) rootContainer else null
+        feedbackController.setDeleteRepeat(active, host) {
+            if ((activeLayer == ActiveLayer.GODAN || activeLayer == ActiveLayer.FLICK_JP) && editorSync.hasPreeditInEditor) {
+                mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
+            } else {
+                performEditorBackspace()
             }
         }
-        deleteRepeatRunnable = runnable
-        runnable.run()
     }
 
     private fun performKeyFeedback() {
-        if (prefs.vibrationEnabled && ::rootContainer.isInitialized) {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastHapticMs >= 16L) {
-                lastHapticMs = now
-                val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    HapticFeedbackConstants.KEYBOARD_PRESS
-                } else {
-                    HapticFeedbackConstants.KEYBOARD_TAP
-                }
-                rootContainer.performHapticFeedback(effect)
-            }
-        }
-        if (prefs.keySoundEnabled) {
-            val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audio?.playSoundEffect(AudioManager.FX_KEY_CLICK, -1f)
-        }
+        val host = if (::rootContainer.isInitialized) rootContainer else null
+        feedbackController.performKeyFeedback(host)
     }
 
     private fun performStepFeedback() {
-        if (!prefs.vibrationEnabled || !::rootContainer.isInitialized) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastHapticMs < 32L) return
-        lastHapticMs = now
-        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            HapticFeedbackConstants.TEXT_HANDLE_MOVE
-        } else {
-            HapticFeedbackConstants.CLOCK_TICK
-        }
-        rootContainer.performHapticFeedback(effect)
+        val host = if (::rootContainer.isInitialized) rootContainer else null
+        feedbackController.performStepFeedback(host)
     }
 
     private fun showInputMethodPicker() {
@@ -1261,7 +1357,7 @@ class GodanistImeService : InputMethodService(),
         imm?.showInputMethodPicker()
     }
 
-    private fun syncIncognitoState(info: EditorInfo? = currentInputEditorInfo) {
+    private fun syncIncognitoState(info: EditorInfo? = activeEditorInfo()) {
         val editorOrTempIncognito = isEffectiveIncognito(info)
         val effectiveLearningOff = !prefs.learningEnabled || editorOrTempIncognito
         mozc.updateConfig(incognitoMode = effectiveLearningOff)
@@ -1283,57 +1379,29 @@ class GodanistImeService : InputMethodService(),
         if (::numberView.isInitialized) numberView.cancelBackspaceRepeat()
     }
 
-    private fun dismissDeleteDialog() {
-        activeDeleteDialog?.let {
-            if (it.isShowing) {
-                runCatching { it.dismiss() }
-            }
-        }
-        activeDeleteDialog = null
-    }
-
     private fun confirmDeleteLearnedCandidate(item: MozcCandidateItem) {
         if (!::rootContainer.isInitialized) return
-        val token = rootContainer.windowToken ?: return
-        dismissDeleteDialog()
-        val dialog = AlertDialog.Builder(this)
-            .setMessage(getString(R.string.candidate_delete_confirm, item.value))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val preceding = currentPrecedingText()
-                if (item.isEnglishPrediction && item.learnedHistoryKey != null && ::englishPredictor.isInitialized) {
-                    englishPredictor.removeUsage(item.learnedHistoryKey)
-                    updateEnglishPredictions()
-                } else if (!item.isSyntheticNwp) {
-                    mozc.deleteCandidateFromHistory(item.id)
-                    if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
-                        nextWordHistory.deleteValueForPreceding(preceding, item.value)
-                    }
-                } else if (item.learnedHistoryKey != null && ::nextWordHistory.isInitialized) {
-                    nextWordHistory.deleteTransition(item.learnedHistoryKey, item.value)
-                    if (preceding.isNotEmpty()) {
-                        mozc.requestNextWordPrediction(preceding)
-                    }
+        deleteDialog.show(this, rootContainer, item) {
+            val preceding = currentPrecedingText()
+            if (item.isEnglishPrediction && item.learnedHistoryKey != null && ::englishPredictor.isInitialized) {
+                englishPredictor.removeUsage(item.learnedHistoryKey)
+                updateEnglishPredictions()
+            } else if (!item.isSyntheticNwp) {
+                mozc.deleteCandidateFromHistory(item.id)
+                if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
+                    nextWordHistory.deleteValueForPreceding(preceding, item.value)
+                }
+            } else if (item.learnedHistoryKey != null && ::nextWordHistory.isInitialized) {
+                nextWordHistory.deleteTransition(item.learnedHistoryKey, item.value)
+                if (preceding.isNotEmpty()) {
+                    mozc.requestNextWordPrediction(preceding)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        dialog.setOnDismissListener {
-            if (activeDeleteDialog === dialog) {
-                activeDeleteDialog = null
-            }
         }
-        dialog.window?.let { win ->
-            val attrs = win.attributes
-            attrs.token = token
-            attrs.type = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG
-            win.attributes = attrs
-        }
-        activeDeleteDialog = dialog
-        dialog.show()
     }
 
     private fun currentEnglishTrailingWord(): String {
-        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val before = activeInputConnection()?.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         return EnglishWordPredictor.extractTrailingWord(before)
     }
 
@@ -1343,7 +1411,7 @@ class GodanistImeService : InputMethodService(),
             candidateBar.submitCandidates(emptyList())
             return
         }
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         val items = predictionCoordinator.computeEnglishCandidates(
             englishPredictor = englishPredictor,
             ic = ic,
@@ -1366,9 +1434,9 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun commitEnglishPrediction(word: String) {
-        val ic = currentInputConnection ?: return
+        val ic = activeInputConnection() ?: return
         val prefix = currentEnglishTrailingWord()
-        val appendSpace = ImeEditorController.shouldAppendSpaceAfterEnglishPrediction(currentInputEditorInfo)
+        val appendSpace = ImeEditorController.shouldAppendSpaceAfterEnglishPrediction(activeEditorInfo())
         val output = if (appendSpace) "$word " else word
 
         ImeEditorController.replacePrefixAndCommit(ic, prefix.length, output, editorSync)
@@ -1392,10 +1460,48 @@ class GodanistImeService : InputMethodService(),
         if (editorSync.hasPreeditInEditor) "" else currentPrecedingText()
 
     private fun currentPrecedingText(): String =
-        currentInputConnection?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        activeInputConnection()?.getTextBeforeCursor(32, 0)?.toString().orEmpty()
 
     private fun matchParentParams(): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun offerClipboardInlineSuggestions(texts: List<String>) {
+        if (texts.isEmpty() || isEffectiveIncognito()) return
+        pendingClipboardSuggestions = texts
+        pendingClipboardAtMs = System.currentTimeMillis()
+        refreshClipboardInlineSuggestions()
+    }
+
+    private fun refreshClipboardInlineSuggestions() {
+        if (!::candidateBar.isInitialized) return
+        val expired = System.currentTimeMillis() - pendingClipboardAtMs > CLIPBOARD_INLINE_TTL_MS
+        if (pendingClipboardSuggestions.isEmpty() || isEffectiveIncognito() || expired) {
+            pendingClipboardSuggestions = emptyList()
+            candidateBar.clearClipboardSuggestions()
+            return
+        }
+        candidateBar.setClipboardSuggestions(
+            texts = pendingClipboardSuggestions,
+            onSelect = { text ->
+                performKeyFeedback()
+                commitLiteralText(text)
+                clearClipboardInlineSuggestions()
+            },
+            onDismiss = {
+                performKeyFeedback()
+                clearClipboardInlineSuggestions()
+            },
+        )
+    }
+
+    private fun clearClipboardInlineSuggestions() {
+        pendingClipboardSuggestions = emptyList()
+        if (::candidateBar.isInitialized) {
+            candidateBar.clearClipboardSuggestions()
+        }
+    }
+
+    companion object {
+        private const val CLIPBOARD_INLINE_TTL_MS = 2 * 60 * 1000L
+    }
 }

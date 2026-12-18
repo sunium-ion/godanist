@@ -1,7 +1,7 @@
 package io.github.suniumion.godanist.ime
 
 import android.view.inputmethod.InputConnection
-import io.github.suniumion.godanist.keyboard.EnglishWordPredictor
+import io.github.suniumion.godanist.prediction.EnglishWordPredictor
 import io.github.suniumion.godanist.mozc.GeneralNextWordPredictor
 import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot

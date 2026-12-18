@@ -2,6 +2,7 @@ package io.github.suniumion.godanist.ime
 
 import android.content.Context
 import android.content.res.ColorStateList
+import io.github.suniumion.godanist.ui.dp
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -125,6 +126,4 @@ internal class OneHandedSidePanelView(context: Context) : LinearLayout(context) 
             layoutParams = panelLp
         }
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
