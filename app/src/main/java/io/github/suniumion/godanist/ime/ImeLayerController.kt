@@ -46,7 +46,8 @@ internal class ImeLayerController {
     }
 
     fun openSymbols() {
-        layerBeforeSymbols = activeLayer
+        if (activeLayer == ActiveLayer.SYMBOLS) return
+        layerBeforeSymbols = underlyingTextLayer(activeLayer)
         activeLayer = ActiveLayer.SYMBOLS
     }
 

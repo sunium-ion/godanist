@@ -3,6 +3,7 @@ package io.github.suniumion.godanist.mozc
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.google.android.apps.inputmethod.libs.mozc.session.MozcJni
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Capability
 import org.mozc.android.inputmethod.japanese.protobuf.ProtoCommands.Command
@@ -304,7 +305,9 @@ class MozcSessionManager internal constructor(
         val expectedGen = sessionGeneration.get()
         executor.execute {
             if (sessionGeneration.get() != expectedGen) return@execute
-            val snapshot = runCatching { block() }.getOrNull() ?: return@execute
+            val snapshot = runCatching { block() }
+                .onFailure { Log.w("MozcSessionManager", "Mozc dispatch failed", it) }
+                .getOrNull() ?: return@execute
             mainHandler.post {
                 if (sessionGeneration.get() == expectedGen) {
                     onSnapshot?.invoke(snapshot)

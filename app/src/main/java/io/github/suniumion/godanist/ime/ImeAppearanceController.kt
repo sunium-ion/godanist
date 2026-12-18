@@ -76,41 +76,44 @@ internal class ImeAppearanceController {
 
         val punct = prefs.punctuationStyle
         val symbolSlash = prefs.symbolSlashStyle
+        val showBorders = prefs.showKeyBorders
 
-        targets.godanView.setPalette(palette)
-        targets.godanView.setKeyboardFont(font)
+        val keyboardCommonTargets: List<Triple<(GboardDefaultPalette.Palette) -> Unit, (android.graphics.Typeface?) -> Unit, (Boolean) -> Unit>> = listOf(
+            Triple(targets.godanView::setPalette, targets.godanView::setKeyboardFont) { targets.godanView.showKeyBorders = it },
+            Triple(targets.flickView::setPalette, targets.flickView::setKeyboardFont) { targets.flickView.showKeyBorders = it },
+            Triple(targets.qwertyView::setPalette, targets.qwertyView::setKeyboardFont) { targets.qwertyView.showKeyBorders = it },
+            Triple(targets.symbolView::setPalette, targets.symbolView::setKeyboardFont) { targets.symbolView.showKeyBorders = it },
+            Triple(targets.clipboardView::setPalette, targets.clipboardView::setKeyboardFont) { targets.clipboardView.showKeyBorders = it },
+            Triple(targets.textEditingView::setPalette, targets.textEditingView::setKeyboardFont) { targets.textEditingView.showKeyBorders = it },
+            Triple(targets.numberView::setPalette, targets.numberView::setKeyboardFont) { targets.numberView.showKeyBorders = it },
+        )
+        for ((applyPalette, applyFont, applyBorders) in keyboardCommonTargets) {
+            applyPalette(palette)
+            applyFont(font)
+            applyBorders(showBorders)
+        }
+
         targets.godanView.layoutStyle = prefs.godanLayoutStyle
         targets.godanView.showPopup = prefs.showPopup
         targets.godanView.showDirectionalHints = prefs.showFlickGuide
-        targets.godanView.showKeyBorders = prefs.showKeyBorders
         targets.godanView.useHalfWidthSpace = prefs.useHalfWidthSpace
         targets.godanView.flickSensitivityValue = prefs.flickSensitivity
         targets.godanView.punctuationCommaText = punct.commaText
         targets.godanView.punctuationPeriodText = punct.periodText
         targets.godanView.symbolSlashText = symbolSlash.symbolText
 
-        targets.flickView.setPalette(palette)
-        targets.flickView.setKeyboardFont(font)
         targets.flickView.showPopup = prefs.showPopup
         targets.flickView.showFlickGuide = prefs.showFlickGuide
-        targets.flickView.showKeyBorders = prefs.showKeyBorders
         targets.flickView.useHalfWidthSpace = prefs.useHalfWidthSpace
         targets.flickView.flickSensitivityValue = prefs.flickSensitivity
         targets.flickView.punctuationCommaText = punct.commaText
         targets.flickView.punctuationPeriodText = punct.periodText
 
-        targets.qwertyView.setPalette(palette)
-        targets.qwertyView.setKeyboardFont(font)
         targets.qwertyView.showPopup = prefs.showPopup
         targets.qwertyView.showNumberRow = prefs.showQwertyNumberRow
-        targets.qwertyView.showKeyBorders = prefs.showKeyBorders
         targets.qwertyView.flickSensitivityValue = prefs.flickSensitivity
         targets.qwertyView.punctuationCommaText = punct.commaText
         targets.qwertyView.punctuationPeriodText = punct.periodText
-
-        targets.symbolView.setPalette(palette)
-        targets.symbolView.setKeyboardFont(font)
-        targets.symbolView.showKeyBorders = prefs.showKeyBorders
 
         val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
         prefs.clipboardRetention.applyTo(clipboardStore)
@@ -124,17 +127,6 @@ internal class ImeAppearanceController {
             clipboardStore.clearUnpinned()
         }
         targets.clipboardView.historyRecordingEnabled = clipboardEnabled
-        targets.clipboardView.setPalette(palette)
-        targets.clipboardView.setKeyboardFont(font)
-        targets.clipboardView.showKeyBorders = prefs.showKeyBorders
-
-        targets.textEditingView.setPalette(palette)
-        targets.textEditingView.setKeyboardFont(font)
-        targets.textEditingView.showKeyBorders = prefs.showKeyBorders
-
-        targets.numberView.setPalette(palette)
-        targets.numberView.setKeyboardFont(font)
-        targets.numberView.showKeyBorders = prefs.showKeyBorders
 
         val oneHanded = prefs.oneHandedMode
         val widthPx = context.resources.displayMetrics.widthPixels

@@ -127,4 +127,53 @@ class GodanistBackupManagerTest {
         assertTrue(restoredClips[0].pinned)
         assertFalse(GodanistBackupManager.importJson("{invalid", dstPrefs, dstDictStore, dstClip))
     }
+
+    @Test
+    fun rejectsMalformedBackupAtomicallyAndIgnoresUnknownOrWrongTypedPrefs() {
+        val ctx = FakeAppContext()
+        val prefs = PreferencesRepository(ctx).apply {
+            keyboardHeightScale = 105
+            useHalfWidthSpace = false
+        }
+        val dictStore = UserDictionaryStore(File(tempFolder.newFolder("atomic"), "user_dictionary.db"))
+        val clipStore = ClipboardHistoryStore(MapSharedPreferences())
+
+        // Malformed userDictionaries element (non-object) must not mutate preferences!
+        val brokenJson = """
+            {
+              "version": 1,
+              "preferences": {
+                "keyboard_height_scale": 120,
+                "half_width_space": true
+              },
+              "userDictionaries": ["not-an-object"]
+            }
+        """.trimIndent()
+        assertFalse(GodanistBackupManager.importJson(brokenJson, prefs, dictStore, clipStore))
+        assertEquals(105, prefs.keyboardHeightScale)
+        assertFalse(prefs.useHalfWidthSpace)
+
+        // Unknown keys and mismatched types are safely ignored without throwing ClassCastException later
+        val dirtyPrefsJson = """
+            {
+              "version": 1,
+              "preferences": {
+                "unknown_key": "evil",
+                "keyboard_height_scale": "not-an-int",
+                "half_width_space": "not-a-bool",
+                "punctuation_style": 12345,
+                "show_popup": false
+              }
+            }
+        """.trimIndent()
+        assertTrue(GodanistBackupManager.importJson(dirtyPrefsJson, prefs, dictStore, clipStore))
+        assertEquals(105, prefs.keyboardHeightScale)
+        assertFalse(prefs.useHalfWidthSpace)
+        assertEquals(PunctuationStyle.TOUTEN_KUTEN, prefs.punctuationStyle)
+        assertFalse(prefs.showPopup)
+        assertFalse(prefs.prefs.contains("unknown_key"))
+
+        // Version 0 or missing version is rejected
+        assertFalse(GodanistBackupManager.importJson("""{"version": 0}""", prefs, dictStore, clipStore))
+    }
 }
