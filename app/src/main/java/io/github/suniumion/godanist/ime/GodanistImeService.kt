@@ -1,5 +1,6 @@
 package io.github.suniumion.godanist.ime
 
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -71,18 +72,6 @@ import kotlin.math.roundToInt
 class GodanistImeService : InputMethodService(),
     SharedPreferences.OnSharedPreferenceChangeListener {
 
-    private enum class ActiveLayer {
-        GODAN,
-        FLICK_JP,
-        FLICK_EN,
-        QWERTY_EN,
-        QWERTY_ROMAJI,
-        SYMBOLS,
-        CLIPBOARD,
-        TEXT_EDITING,
-        NUMBER,
-    }
-
     private lateinit var prefs: PreferencesRepository
     private lateinit var mozc: MozcSessionManager
     private lateinit var nextWordHistory: NextWordHistoryStore
@@ -105,11 +94,8 @@ class GodanistImeService : InputMethodService(),
     private lateinit var numberView: NumberKeyboardView
     private lateinit var oneHandedSidePanel: OneHandedSidePanelView
 
-    private var activeLayer: ActiveLayer = ActiveLayer.GODAN
-    private var layerBeforeSymbols: ActiveLayer = ActiveLayer.GODAN
-    private var layerBeforeClipboard: ActiveLayer = ActiveLayer.GODAN
-    private var layerBeforeTextEditing: ActiveLayer = ActiveLayer.GODAN
-    private var isJapaneseMode: Boolean = true
+    private val layerController = ImeLayerController()
+    private val appearanceController = ImeAppearanceController()
     private val editorSync = ImeEditorSync()
     private val predictionCoordinator = ImePredictionCoordinator()
     private val inlineAutofill = ImeInlineAutofillController()
@@ -120,8 +106,48 @@ class GodanistImeService : InputMethodService(),
     private lateinit var feedbackController: ImeFeedbackController
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var lastActionWasEnglish12KeyChar: Boolean = false
     private var isTemporaryIncognito: Boolean = false
+
+    private val commandRouter = ImeCommandRouter(
+        object : ImeCommandHost {
+            override val context: Context get() = this@GodanistImeService
+            override val mozc: MozcSessionManager get() = this@GodanistImeService.mozc
+            override val editorSync: ImeEditorSync get() = this@GodanistImeService.editorSync
+            override val selectionController: ImeTextSelectionController get() = this@GodanistImeService.selectionController
+            override val layerController: ImeLayerController get() = this@GodanistImeService.layerController
+            override val clipboardStore: ClipboardHistoryStore get() = this@GodanistImeService.clipboardStore
+
+            override fun activeInputConnection(): InputConnection? = this@GodanistImeService.activeInputConnection()
+            override fun activeEditorInfo(): EditorInfo? = this@GodanistImeService.activeEditorInfo()
+            override fun dispatchActiveKeyEvent(keyCode: Int) = this@GodanistImeService.dispatchActiveKeyEvent(keyCode)
+            override fun currentSpaceText(): String = this@GodanistImeService.currentSpaceText()
+            override fun precedingTextIfStartingComposition(): String = this@GodanistImeService.precedingTextIfStartingComposition()
+            override fun commitLiteralText(text: String, resetHistoryChain: Boolean) =
+                this@GodanistImeService.commitLiteralText(text, resetHistoryChain)
+            override fun performEditorBackspace() = this@GodanistImeService.performEditorBackspace()
+            override fun performEditorEnter() = this@GodanistImeService.performEditorEnter()
+            override fun moveEditorCursor(delta: Int) = this@GodanistImeService.moveEditorCursor(delta)
+            override fun moveEditorCursorVertical(deltaY: Int) = this@GodanistImeService.moveEditorCursorVertical(deltaY)
+            override fun finishAndResetComposition() = this@GodanistImeService.finishAndResetComposition()
+            override fun syncLayerWithLanguageMode() = this@GodanistImeService.syncLayerWithLanguageMode()
+            override fun updateActiveLayerViews() = this@GodanistImeService.updateActiveLayerViews()
+            override fun toggleLanguageMode() = this@GodanistImeService.toggleLanguageMode()
+            override fun showInputMethodPicker() = this@GodanistImeService.showInputMethodPicker()
+            override fun recordCompletedEnglishWordIfAllowed() = this@GodanistImeService.recordCompletedEnglishWordIfAllowed()
+            override fun updateEnglishPredictions() = this@GodanistImeService.updateEnglishPredictions()
+            override fun clearCandidates() {
+                if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+            }
+            override fun cycleFlickShift() {
+                if (::flickView.isInitialized) flickView.cycleShiftFromCaseToggle()
+            }
+            override fun syncTextEditingSelectionActive() {
+                if (::textEditingView.isInitialized) {
+                    textEditingView.selectionActive = selectionController.isSelecting
+                }
+            }
+        },
+    )
 
     private val otpStoreListener: () -> Unit = {
         if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
@@ -150,7 +176,7 @@ class GodanistImeService : InputMethodService(),
             attachSystemClipboard(this@GodanistImeService)
             onChanged = {
                 mainHandler.post {
-                    if (::clipboardView.isInitialized && activeLayer == ActiveLayer.CLIPBOARD) {
+                    if (::clipboardView.isInitialized && layerController.activeLayer == ActiveLayer.CLIPBOARD) {
                         clipboardView.refresh()
                     }
                 }
@@ -193,9 +219,7 @@ class GodanistImeService : InputMethodService(),
             onKeyTouchFeedback = { performKeyFeedback() }
             onUserCursorMoved = { offset ->
                 finishAndResetComposition()
-                predictionCoordinator.resetChain()
-                selectionController.reset()
-                if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+                resetTransientInputState()
                 editorSync.handleUpdateSelection(offset, offset, -1, -1)
             }
         }
@@ -224,7 +248,7 @@ class GodanistImeService : InputMethodService(),
         )
         imeShell.addView(
             keyboardContainer,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyboardHeightPx()),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, appearanceController.keyboardHeightPx(this, prefs)),
         )
 
         scaledImeContainer = ScaledImeContainer(this).apply {
@@ -322,9 +346,7 @@ class GodanistImeService : InputMethodService(),
             } else {
                 finishAndResetComposition()
                 clipboardStore.syncFromSystemClipboard()
-                if (activeLayer != ActiveLayer.CLIPBOARD) {
-                    layerBeforeClipboard = underlyingTextLayer(activeLayer)
-                    activeLayer = ActiveLayer.CLIPBOARD
+                if (layerController.openClipboard()) {
                     updateActiveLayerViews()
                 } else {
                     clipboardView.refresh()
@@ -334,11 +356,8 @@ class GodanistImeService : InputMethodService(),
         onOpenTextEditing = {
             performKeyFeedback()
             finishAndResetComposition()
-            selectionController.reset()
-            textEditingView.selectionActive = false
-            if (activeLayer != ActiveLayer.TEXT_EDITING) {
-                layerBeforeTextEditing = underlyingTextLayer(activeLayer)
-                activeLayer = ActiveLayer.TEXT_EDITING
+            resetSelectionState()
+            if (layerController.openTextEditing()) {
                 updateActiveLayerViews()
             }
         }
@@ -348,9 +367,7 @@ class GodanistImeService : InputMethodService(),
             candidateBar.setIncognitoActive(isTemporaryIncognito)
             syncIncognitoState()
             if (isTemporaryIncognito) {
-                predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+                resetTransientInputState()
                 if (!editorSync.hasPreeditInEditor) {
                     if (isEnglishTextLayer()) {
                         updateEnglishPredictions()
@@ -370,17 +387,17 @@ class GodanistImeService : InputMethodService(),
         godanView = GodanKeyboardView(this).apply {
             onCode = { code ->
                 when (code) {
-                    "*" -> applyKanaModifier(KanaModifierKind.CYCLE)
-                    "\"" -> applyKanaModifier(KanaModifierKind.DAKUTEN)
-                    "'" -> applyKanaModifier(KanaModifierKind.HANDAKUTEN)
-                    "`" -> applyKanaModifier(KanaModifierKind.SMALL)
+                    "*" -> commandRouter.applyKanaModifier(KanaModifierKind.CYCLE)
+                    "\"" -> commandRouter.applyKanaModifier(KanaModifierKind.DAKUTEN)
+                    "'" -> commandRouter.applyKanaModifier(KanaModifierKind.HANDAKUTEN)
+                    "`" -> commandRouter.applyKanaModifier(KanaModifierKind.SMALL)
                     else -> mozc.sendGodanCode(code, precedingTextIfStartingComposition())
                 }
             }
             onLiteral = { literal ->
                 mozc.sendLiteralInJapaneseMode(literal, precedingTextIfStartingComposition())
             }
-            onCommand = { cmd -> handleGodanCommand(cmd) }
+            onCommand = commandRouter::handleGodanCommand
             onDeleteRepeat = { active -> setDeleteRepeat(active) }
             onSlotTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
@@ -390,8 +407,8 @@ class GodanistImeService : InputMethodService(),
 
         flickView = FlickKeyboardView(this).apply {
             onLiteral = { literal ->
-                if (activeLayer == ActiveLayer.FLICK_JP) {
-                    lastActionWasEnglish12KeyChar = false
+                if (layerController.activeLayer == ActiveLayer.FLICK_JP) {
+                    commandRouter.lastActionWasEnglish12KeyChar = false
                     mozc.sendLiteralInJapaneseMode(literal, precedingTextIfStartingComposition())
                 } else {
                     val ch = literal.firstOrNull()
@@ -399,13 +416,13 @@ class GodanistImeService : InputMethodService(),
                         recordCompletedEnglishWordIfAllowed()
                     }
                     commitLiteralText(literal)
-                    lastActionWasEnglish12KeyChar = literal.length == 1 && literal[0].isLetter()
-                    if (activeLayer == ActiveLayer.FLICK_EN) {
+                    commandRouter.lastActionWasEnglish12KeyChar = literal.length == 1 && literal[0].isLetter()
+                    if (layerController.activeLayer == ActiveLayer.FLICK_EN) {
                         updateEnglishPredictions()
                     }
                 }
             }
-            onCommand = { cmd -> handleFlickCommand(cmd) }
+            onCommand = commandRouter::handleFlickCommand
             onDeleteRepeat = { active -> setDeleteRepeat(active) }
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
@@ -415,23 +432,23 @@ class GodanistImeService : InputMethodService(),
 
         qwertyView = QwertyKeyboardView(this).apply {
             onChar = { ch ->
-                if (activeLayer == ActiveLayer.QWERTY_ROMAJI) {
+                if (layerController.activeLayer == ActiveLayer.QWERTY_ROMAJI) {
                     if (ch.code > 0x7F) {
                         mozc.sendLiteralInJapaneseMode(ch.toString(), precedingTextIfStartingComposition())
                     } else {
                         mozc.sendChar(ch, precedingTextIfStartingComposition())
                     }
                 } else {
-                    if (activeLayer == ActiveLayer.QWERTY_EN && !ch.isLetter() && ch != '\'') {
+                    if (layerController.activeLayer == ActiveLayer.QWERTY_EN && !ch.isLetter() && ch != '\'') {
                         recordCompletedEnglishWordIfAllowed()
                     }
                     commitLiteralText(ch.toString())
-                    if (activeLayer == ActiveLayer.QWERTY_EN) {
+                    if (layerController.activeLayer == ActiveLayer.QWERTY_EN) {
                         updateEnglishPredictions()
                     }
                 }
             }
-            onCommand = { cmd -> handleQwertyCommand(cmd) }
+            onCommand = commandRouter::handleQwertyCommand
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
             onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
@@ -440,14 +457,14 @@ class GodanistImeService : InputMethodService(),
 
         symbolView = SymbolKeyboardView(this).apply {
             onLiteral = { text ->
-                if (isJapaneseMode) {
+                if (layerController.isJapaneseMode) {
                     mozc.sendLiteralInJapaneseMode(text, precedingTextIfStartingComposition())
                 } else {
                     commitLiteralText(text)
                 }
             }
             onDirectLiteral = { text -> commitLiteralText(text) }
-            onCommand = { cmd -> handleSymbolCommand(cmd) }
+            onCommand = commandRouter::handleSymbolCommand
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
         }
@@ -457,32 +474,29 @@ class GodanistImeService : InputMethodService(),
             onPasteText = { text -> commitLiteralText(text) }
             onEditEntry = { entry -> openClipboardEditor(entry) }
             onBack = {
-                activeLayer = layerBeforeClipboard
+                layerController.closeClipboard()
                 updateActiveLayerViews()
             }
-            onBackspace = { handleSymbolCommand(SymbolCommand.BACKSPACE) }
-            onEnter = { handleSymbolCommand(SymbolCommand.ENTER) }
+            onBackspace = { commandRouter.handleSymbolCommand(SymbolCommand.BACKSPACE) }
+            onEnter = { commandRouter.handleSymbolCommand(SymbolCommand.ENTER) }
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
             onLongPressRightHanded = { toggleOneHandedMode(OneHandedMode.RIGHT) }
         }
 
         textEditingView = TextEditingKeyboardView(this).apply {
-            onCommand = { cmd -> handleTextEditingCommand(cmd) }
+            onCommand = commandRouter::handleTextEditingCommand
             onBack = {
-                selectionController.reset()
-                selectionActive = false
-                activeLayer = layerBeforeTextEditing
+                resetSelectionState()
+                layerController.closeTextEditing()
                 updateActiveLayerViews()
             }
             onBackspace = {
-                selectionController.reset()
-                selectionActive = false
+                resetSelectionState()
                 performEditorBackspace()
             }
             onEnter = {
-                selectionController.reset()
-                selectionActive = false
+                resetSelectionState()
                 performEditorEnter()
             }
             onKeyTouchFeedback = { performKeyFeedback() }
@@ -492,7 +506,7 @@ class GodanistImeService : InputMethodService(),
 
         numberView = NumberKeyboardView(this).apply {
             onLiteral = { text -> commitLiteralText(text) }
-            onCommand = { cmd -> handleNumberCommand(cmd) }
+            onCommand = commandRouter::handleNumberCommand
             onKeyTouchFeedback = { performKeyFeedback() }
             onStepFeedback = { performStepFeedback() }
             onLongPressLeftHanded = { toggleOneHandedMode(OneHandedMode.LEFT) }
@@ -517,9 +531,7 @@ class GodanistImeService : InputMethodService(),
         }
         mozc.onSnapshot = ::applyMozcSnapshot
         editorSync.onStartInput(info)
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
 
         syncIncognitoState(info)
         mozc.resetContext()
@@ -532,7 +544,7 @@ class GodanistImeService : InputMethodService(),
 
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         val subtypeLocale = imm?.currentInputMethodSubtype?.locale.orEmpty()
-        isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
+        layerController.isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
         applyEnterActionToKeyboards(EnterAction.fromEditorInfo(info))
         selectionController.reset()
         clipboardStore.syncFromSystemClipboard()
@@ -541,7 +553,7 @@ class GodanistImeService : InputMethodService(),
         val numberMode = NumberPadMode.fromInputType(info?.inputType ?: 0)
         if (numberMode != null) {
             if (::numberView.isInitialized) numberView.mode = numberMode
-            activeLayer = ActiveLayer.NUMBER
+            layerController.enterNumberMode()
             mozc.setInputMode(SpecialRomanjiTable.DEFAULT_TABLE, CompositionMode.HALF_ASCII)
             if (::godanView.isInitialized) {
                 updateActiveLayerViews()
@@ -563,7 +575,7 @@ class GodanistImeService : InputMethodService(),
     override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
         super.onCurrentInputMethodSubtypeChanged(newSubtype)
         val locale = newSubtype?.locale.orEmpty()
-        isJapaneseMode = !locale.startsWith("en", ignoreCase = true)
+        layerController.isJapaneseMode = !locale.startsWith("en", ignoreCase = true)
         finishAndResetComposition()
         syncLayerWithLanguageMode()
     }
@@ -587,9 +599,7 @@ class GodanistImeService : InputMethodService(),
         deleteDialog.dismiss()
         cancelAllKeyboardInputs()
         setDeleteRepeat(false)
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
         nextWordHistory.flushSync()
         mozc.syncData()
         editorSync.clearComposingFlag()
@@ -647,26 +657,20 @@ class GodanistImeService : InputMethodService(),
         when (editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT -> return
             ImeEditorSync.SelectionAction.RESET_ACTIVE_COMPOSITION -> {
-                predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+                resetTransientInputState()
                 activeInputConnection()?.finishComposingText()
                 mozc.revertAndReset()
                 setKeyboardsComposing(false)
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.CLEAR_SELECTION_NON_EMPTY -> {
-                predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+                resetTransientInputState()
                 mozc.resetContext()
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
-                predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
-                if (activeLayer != ActiveLayer.NUMBER && isJapaneseMode && !isEffectiveIncognito()) {
+                resetTransientInputState()
+                if (layerController.activeLayer != ActiveLayer.NUMBER && layerController.isJapaneseMode && !isEffectiveIncognito()) {
                     val preceding = currentPrecedingText()
                     if (preceding.isNotEmpty()) {
                         mozc.requestNextWordPrediction(preceding)
@@ -695,12 +699,9 @@ class GodanistImeService : InputMethodService(),
                 symbolView.clearHistory()
             }
         }
-        if ((key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && isJapaneseMode ||
-                key == PreferencesRepository.KEY_ENGLISH_KEYBOARD && !isJapaneseMode) &&
-            activeLayer != ActiveLayer.SYMBOLS &&
-            activeLayer != ActiveLayer.CLIPBOARD &&
-            activeLayer != ActiveLayer.TEXT_EDITING &&
-            activeLayer != ActiveLayer.NUMBER
+        if ((key == PreferencesRepository.KEY_JAPANESE_KEYBOARD && layerController.isJapaneseMode ||
+                key == PreferencesRepository.KEY_ENGLISH_KEYBOARD && !layerController.isJapaneseMode) &&
+            layerController.isTextLayoutLayer()
         ) {
             finishAndResetComposition()
             syncLayerWithLanguageMode()
@@ -729,199 +730,6 @@ class GodanistImeService : InputMethodService(),
         super.onDestroy()
     }
 
-    private fun handleGodanCommand(cmd: GodanCommand) {
-        when (cmd) {
-            GodanCommand.UNDO -> mozc.sendUndo()
-            GodanCommand.BACKSPACE -> dispatchBackspace(routeToMozcWhenComposing = true)
-            GodanCommand.CURSOR_LEFT -> dispatchCursorHorizontal(-1, routeToMozcWhenComposing = true)
-            GodanCommand.CURSOR_RIGHT -> dispatchCursorHorizontal(+1, routeToMozcWhenComposing = true)
-            GodanCommand.CURSOR_UP -> dispatchCursorVertical(-1, blockWhenComposing = true)
-            GodanCommand.CURSOR_DOWN -> dispatchCursorVertical(+1, blockWhenComposing = true)
-            GodanCommand.SYMBOL_LAYER -> openSymbolLayer()
-            GodanCommand.MODE_SWITCH -> toggleLanguageMode()
-            GodanCommand.SPACE -> dispatchSpace(routeToMozcWhenComposing = true)
-            GodanCommand.ENTER -> dispatchEnter(routeToMozcWhenComposing = true)
-            GodanCommand.SHOW_IME_PICKER -> showInputMethodPicker()
-        }
-    }
-
-    private fun handleQwertyCommand(cmd: QwertyCommand) {
-        val isRomaji = activeLayer == ActiveLayer.QWERTY_ROMAJI
-        when (cmd) {
-            QwertyCommand.BACKSPACE -> dispatchBackspace(routeToMozcWhenComposing = isRomaji)
-            QwertyCommand.ENTER -> dispatchEnter(routeToMozcWhenComposing = isRomaji)
-            QwertyCommand.SPACE -> dispatchSpace(
-                routeToMozcWhenComposing = isRomaji,
-                recordEnglishWord = activeLayer == ActiveLayer.QWERTY_EN,
-            )
-            QwertyCommand.SYMBOL_LAYER -> openSymbolLayer()
-            QwertyCommand.MODE_SWITCH -> toggleLanguageMode()
-            QwertyCommand.SHOW_IME_PICKER -> showInputMethodPicker()
-            QwertyCommand.CURSOR_LEFT -> dispatchCursorHorizontal(-1, routeToMozcWhenComposing = isRomaji)
-            QwertyCommand.CURSOR_RIGHT -> dispatchCursorHorizontal(+1, routeToMozcWhenComposing = isRomaji)
-            QwertyCommand.CURSOR_UP -> dispatchCursorVertical(-1, blockWhenComposing = isRomaji)
-            QwertyCommand.CURSOR_DOWN -> dispatchCursorVertical(+1, blockWhenComposing = isRomaji)
-            QwertyCommand.SHIFT -> Unit
-        }
-    }
-
-    private fun handleFlickCommand(cmd: FlickCommand) {
-        if (cmd != FlickCommand.CASE_TOGGLE) {
-            lastActionWasEnglish12KeyChar = false
-        }
-        val isJpFlick = activeLayer == ActiveLayer.FLICK_JP
-        when (cmd) {
-            FlickCommand.UNDO -> mozc.sendUndo()
-            FlickCommand.BACKSPACE -> dispatchBackspace(routeToMozcWhenComposing = isJpFlick)
-            FlickCommand.CURSOR_LEFT -> dispatchCursorHorizontal(-1, routeToMozcWhenComposing = isJpFlick)
-            FlickCommand.CURSOR_RIGHT -> dispatchCursorHorizontal(+1, routeToMozcWhenComposing = isJpFlick)
-            FlickCommand.CURSOR_UP -> dispatchCursorVertical(-1, blockWhenComposing = isJpFlick)
-            FlickCommand.CURSOR_DOWN -> dispatchCursorVertical(+1, blockWhenComposing = isJpFlick)
-            FlickCommand.SYMBOL_LAYER -> openSymbolLayer()
-            FlickCommand.MODE_SWITCH -> toggleLanguageMode()
-            FlickCommand.SPACE -> {
-                dispatchSpace(
-                    routeToMozcWhenComposing = isJpFlick,
-                    recordEnglishWord = activeLayer == ActiveLayer.FLICK_EN,
-                )
-                if (!editorSync.hasPreeditInEditor && activeLayer == ActiveLayer.FLICK_EN) {
-                    candidateBar.submitCandidates(emptyList())
-                }
-            }
-            FlickCommand.ENTER -> dispatchEnter(routeToMozcWhenComposing = isJpFlick)
-            FlickCommand.KANA_MOD_CYCLE -> applyKanaModifier(KanaModifierKind.CYCLE)
-            FlickCommand.KANA_MOD_DAKUTEN -> applyKanaModifier(KanaModifierKind.DAKUTEN)
-            FlickCommand.KANA_MOD_HANDAKUTEN -> applyKanaModifier(KanaModifierKind.HANDAKUTEN)
-            FlickCommand.KANA_MOD_SMALL -> applyKanaModifier(KanaModifierKind.SMALL)
-            FlickCommand.CASE_TOGGLE -> handleFlickCaseToggle()
-        }
-    }
-
-    private fun handleFlickCaseToggle() {
-        val ic = activeInputConnection()
-        val prev = if (lastActionWasEnglish12KeyChar) {
-            ic?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull()
-        } else {
-            null
-        }
-        if (prev != null && (prev in 'a'..'z' || prev in 'A'..'Z')) {
-            val toggled = if (prev.isLowerCase()) prev.uppercaseChar() else prev.lowercaseChar()
-            ic?.deleteSurroundingText(1, 0)
-            commitLiteralText(toggled.toString())
-            updateEnglishPredictions()
-        } else {
-            flickView.cycleShiftFromCaseToggle()
-        }
-    }
-
-    private fun handleNumberCommand(cmd: NumberCommand) {
-        when (cmd) {
-            NumberCommand.BACKSPACE -> performEditorBackspace()
-            NumberCommand.SPACE -> commitLiteralText(" ")
-            NumberCommand.ENTER -> performEditorEnter()
-            NumberCommand.SWITCH_TO_TEXT -> syncLayerWithLanguageMode()
-        }
-    }
-
-    private fun handleSymbolCommand(cmd: SymbolCommand) {
-        when (cmd) {
-            SymbolCommand.BACK_TO_PREVIOUS -> {
-                activeLayer = layerBeforeSymbols
-                updateActiveLayerViews()
-            }
-            SymbolCommand.BACKSPACE -> dispatchBackspace(routeToMozcWhenComposing = isJapaneseMode)
-            SymbolCommand.SPACE -> dispatchSpace(routeToMozcWhenComposing = isJapaneseMode)
-            SymbolCommand.ENTER -> dispatchEnter(routeToMozcWhenComposing = isJapaneseMode)
-            SymbolCommand.TOGGLE_PAGE -> Unit
-        }
-    }
-
-    private fun handleTextEditingCommand(cmd: TextEditingCommand) {
-        val ic = activeInputConnection() ?: return
-        when (cmd) {
-            TextEditingCommand.CURSOR_LEFT -> selectionController.moveHorizontal(ic, -1, ::dispatchActiveKeyEvent)
-            TextEditingCommand.CURSOR_RIGHT -> selectionController.moveHorizontal(ic, +1, ::dispatchActiveKeyEvent)
-            TextEditingCommand.CURSOR_UP -> selectionController.moveVertical(ic, activeEditorInfo(), -1, ::dispatchActiveKeyEvent)
-            TextEditingCommand.CURSOR_DOWN -> selectionController.moveVertical(ic, activeEditorInfo(), +1, ::dispatchActiveKeyEvent)
-            TextEditingCommand.LINE_START -> selectionController.moveToBoundary(ic, toEnd = false)
-            TextEditingCommand.LINE_END -> selectionController.moveToBoundary(ic, toEnd = true)
-            TextEditingCommand.TOGGLE_SELECT -> selectionController.toggleSelection(ic)
-            TextEditingCommand.SELECT_ALL -> selectionController.selectAll(ic)
-            TextEditingCommand.CUT -> {
-                selectionController.cut(this, ic, editorSync)
-                clipboardStore.syncFromSystemClipboard()
-            }
-            TextEditingCommand.COPY -> {
-                selectionController.copy(this, ic)
-                clipboardStore.syncFromSystemClipboard()
-            }
-            TextEditingCommand.PASTE -> selectionController.paste(this, ic, editorSync)
-            TextEditingCommand.UNDO -> selectionController.undo(ic)
-        }
-        if (::textEditingView.isInitialized) {
-            textEditingView.selectionActive = selectionController.isSelecting
-        }
-    }
-
-    private fun underlyingTextLayer(layer: ActiveLayer): ActiveLayer = when (layer) {
-        ActiveLayer.SYMBOLS -> layerBeforeSymbols
-        ActiveLayer.CLIPBOARD -> layerBeforeClipboard
-        ActiveLayer.TEXT_EDITING -> layerBeforeTextEditing
-        else -> layer
-    }
-
-    private fun openSymbolLayer() {
-        finishAndResetComposition()
-        layerBeforeSymbols = activeLayer
-        activeLayer = ActiveLayer.SYMBOLS
-        updateActiveLayerViews()
-    }
-
-    private fun dispatchBackspace(routeToMozcWhenComposing: Boolean) {
-        if (routeToMozcWhenComposing && editorSync.hasPreeditInEditor) {
-            mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
-        } else {
-            performEditorBackspace()
-        }
-    }
-
-    private fun dispatchEnter(routeToMozcWhenComposing: Boolean) {
-        if (routeToMozcWhenComposing && editorSync.hasPreeditInEditor) {
-            mozc.sendSpecialKey(SpecialKey.ENTER, MozcUiSnapshot.FallbackAction.ENTER)
-        } else {
-            performEditorEnter()
-        }
-    }
-
-    private fun dispatchSpace(routeToMozcWhenComposing: Boolean, recordEnglishWord: Boolean = false) {
-        if (routeToMozcWhenComposing && editorSync.hasPreeditInEditor) {
-            mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
-        } else {
-            if (recordEnglishWord) {
-                recordCompletedEnglishWordIfAllowed()
-            }
-            commitLiteralText(currentSpaceText())
-        }
-    }
-
-    private fun dispatchCursorHorizontal(delta: Int, routeToMozcWhenComposing: Boolean) {
-        if (routeToMozcWhenComposing && editorSync.hasPreeditInEditor) {
-            if (delta < 0) {
-                mozc.sendSpecialKey(SpecialKey.VIRTUAL_LEFT, MozcUiSnapshot.FallbackAction.CURSOR_LEFT)
-            } else {
-                mozc.sendSpecialKey(SpecialKey.VIRTUAL_RIGHT, MozcUiSnapshot.FallbackAction.CURSOR_RIGHT)
-            }
-        } else {
-            moveEditorCursor(delta)
-        }
-    }
-
-    private fun dispatchCursorVertical(deltaY: Int, blockWhenComposing: Boolean) {
-        if (!(blockWhenComposing && editorSync.hasPreeditInEditor)) {
-            moveEditorCursorVertical(deltaY)
-        }
-    }
-
     private fun recordCompletedEnglishWordIfAllowed() {
         if (!prefs.learningEnabled || isEffectiveIncognito()) return
         val completed = currentEnglishTrailingWord()
@@ -934,24 +742,9 @@ class GodanistImeService : InputMethodService(),
         prefs.oneHandedMode = if (prefs.oneHandedMode == target) OneHandedMode.OFF else target
     }
 
-    private fun applyKanaModifier(kind: KanaModifierKind) {
-        val lastChar = activeInputConnection()?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
-        val nextChar = KanaCharacterTransformer.transform(lastChar, kind) ?: return
-        if (nextChar == lastChar) return
-        if (editorSync.hasPreeditInEditor) {
-            mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
-            mozc.sendLiteralInJapaneseMode(nextChar.toString(), precedingTextIfStartingComposition())
-        } else {
-            activeInputConnection()?.deleteSurroundingText(1, 0)
-            commitLiteralText(nextChar.toString())
-        }
-    }
-
     private fun applyMozcSnapshot(snapshot: MozcUiSnapshot) {
         if (snapshot.deletePrecedingLength > 0) {
-            predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+            resetTransientInputState()
         } else if (!snapshot.committedText.isNullOrEmpty()) {
             recordCommittedToken(snapshot.committedText)
         }
@@ -959,7 +752,9 @@ class GodanistImeService : InputMethodService(),
         setKeyboardsComposing(snapshot.hasPreedit)
 
         if (::candidateBar.isInitialized) {
-            val canPredictNwp = isJapaneseMode && activeLayer != ActiveLayer.NUMBER && !isEffectiveIncognito()
+            val canPredictNwp = layerController.isJapaneseMode &&
+                layerController.activeLayer != ActiveLayer.NUMBER &&
+                !isEffectiveIncognito()
             val enriched = predictionCoordinator.enrichWithNextWordPredictions(
                 snapshot = snapshot,
                 precedingText = currentPrecedingText(),
@@ -987,7 +782,7 @@ class GodanistImeService : InputMethodService(),
     private fun commitSyntheticNwpCandidate(text: String) {
         recordCommittedToken(text)
         commitLiteralText(text, resetHistoryChain = false)
-        if (isJapaneseMode && !isEffectiveIncognito()) {
+        if (layerController.isJapaneseMode && !isEffectiveIncognito()) {
             val preceding = currentPrecedingText().ifEmpty { text }
             if (preceding.isNotEmpty()) {
                 mozc.requestNextWordPrediction(preceding)
@@ -998,9 +793,7 @@ class GodanistImeService : InputMethodService(),
     private fun commitLiteralText(text: String, resetHistoryChain: Boolean = true) {
         val ic = activeInputConnection() ?: return
         if (resetHistoryChain) {
-            predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+            resetTransientInputState()
         }
         if (editorSync.hasPreeditInEditor) {
             ic.finishComposingText()
@@ -1016,9 +809,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun performEditorBackspace() {
         val ic = activeInputConnection() ?: return
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
         mozc.resetContext()
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         ImeEditorController.performBackspace(ic, editorSync)
@@ -1029,9 +820,7 @@ class GodanistImeService : InputMethodService(),
 
     private fun performEditorEnter() {
         val ic = activeInputConnection() ?: return
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
         mozc.resetContext()
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         ImeEditorController.performEnter(ic, activeEditorInfo(), ::dispatchActiveKeyEvent)
@@ -1089,14 +878,12 @@ class GodanistImeService : InputMethodService(),
             closeClipboardEditor(save = false, returnToClipboard = false)
         }
         finishAndResetComposition()
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
 
         val info = clipboardEditController.open(entry, clipboardEditPopup)
         editorSync.onStartInput(info)
         applyEnterActionToKeyboards(EnterAction.NEWLINE)
-        activeLayer = underlyingTextLayer(layerBeforeClipboard)
+        layerController.restoreClipboardUnderlyingForEdit()
         updateActiveLayerViews()
     }
 
@@ -1109,13 +896,11 @@ class GodanistImeService : InputMethodService(),
         }
 
         editorSync.onStartInput(currentInputEditorInfo)
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
         applyEnterActionToKeyboards(EnterAction.fromEditorInfo(currentInputEditorInfo))
 
         if (returnToClipboard && ::clipboardView.isInitialized) {
-            activeLayer = ActiveLayer.CLIPBOARD
+            layerController.openClipboard()
             updateActiveLayerViews()
         }
     }
@@ -1127,51 +912,40 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun currentSpaceText(): String =
-        if (isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " "
+        if (layerController.isJapaneseMode && !prefs.useHalfWidthSpace) "　" else " "
 
     private fun isEffectiveIncognito(info: EditorInfo? = activeEditorInfo()): Boolean =
         ImeEditorController.isIncognitoEditor(info, isTemporaryIncognito)
 
-    private fun isEnglishTextLayer(): Boolean =
-        activeLayer == ActiveLayer.QWERTY_EN || activeLayer == ActiveLayer.FLICK_EN
+    private fun isEnglishTextLayer(): Boolean = layerController.isEnglishTextLayer()
 
     private fun toggleLanguageMode() {
-        predictionCoordinator.resetChain()
-        selectionController.reset()
-        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+        resetTransientInputState()
         finishAndResetComposition()
-        isJapaneseMode = !isJapaneseMode
+        layerController.isJapaneseMode = !layerController.isJapaneseMode
         syncLayerWithLanguageMode()
     }
 
+    private fun resetSelectionState() {
+        selectionController.reset()
+        if (::textEditingView.isInitialized) textEditingView.selectionActive = false
+    }
+
+    private fun resetTransientInputState() {
+        predictionCoordinator.resetChain()
+        resetSelectionState()
+    }
+
     private fun syncLayerWithLanguageMode() {
-        if (isJapaneseMode) {
-            val jpMode = prefs.japaneseKeyboard
-            activeLayer = when (jpMode) {
-                JapaneseKeyboardMode.GODAN -> ActiveLayer.GODAN
-                JapaneseKeyboardMode.JAPANESE_FLICK -> ActiveLayer.FLICK_JP
-                JapaneseKeyboardMode.ROMAJI_QWERTY -> ActiveLayer.QWERTY_ROMAJI
-            }
-            val table = when (jpMode) {
-                JapaneseKeyboardMode.GODAN -> SpecialRomanjiTable.GODAN_TO_HIRAGANA
-                JapaneseKeyboardMode.JAPANESE_FLICK -> SpecialRomanjiTable.TWELVE_KEYS_TO_HIRAGANA
-                JapaneseKeyboardMode.ROMAJI_QWERTY -> SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA
-            }
-            mozc.setInputMode(table, CompositionMode.HIRAGANA)
-        } else {
-            activeLayer = if (prefs.englishKeyboard == EnglishKeyboardMode.FLICK_12KEY) {
-                ActiveLayer.FLICK_EN
-            } else {
-                ActiveLayer.QWERTY_EN
-            }
-            mozc.setInputMode(SpecialRomanjiTable.DEFAULT_TABLE, CompositionMode.HALF_ASCII)
-        }
+        val (table, mode) = layerController.syncWithLanguageMode(prefs)
+        mozc.setInputMode(table, mode)
         if (::godanView.isInitialized) {
             updateActiveLayerViews()
         }
     }
 
     private fun updateActiveLayerViews() {
+        val activeLayer = layerController.activeLayer
         godanView.isVisible = activeLayer == ActiveLayer.GODAN
         flickView.isVisible = activeLayer == ActiveLayer.FLICK_JP || activeLayer == ActiveLayer.FLICK_EN
         qwertyView.isVisible = activeLayer == ActiveLayer.QWERTY_EN || activeLayer == ActiveLayer.QWERTY_ROMAJI
@@ -1194,155 +968,64 @@ class GodanistImeService : InputMethodService(),
         }
     }
 
-    private fun applyAllPreferences() {
-        if (!::rootContainer.isInitialized) return
-        val palette = resolveCurrentPalette()
-        val font = KeyboardFontResolver.resolve(this, prefs.keyboardFont)
-        rootContainer.background = null
-        keyboardAreaFrame.setBackgroundColor(palette.background)
-        imeShell.setBackgroundColor(palette.background)
-        clipboardEditPopup.setPalette(palette)
-        clipboardEditPopup.setKeyboardFont(font)
-        candidateBar.setPalette(palette)
-        candidateBar.setKeyboardFont(font)
-        candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
-        candidateBar.setIncognitoActive(isTemporaryIncognito)
-        candidateBar.setTwoRowMode(prefs.twoRowCandidates)
-
-        godanView.setPalette(palette)
-        godanView.setKeyboardFont(font)
-        godanView.layoutStyle = prefs.godanLayoutStyle
-        godanView.showPopup = prefs.showPopup
-        godanView.showDirectionalHints = prefs.showFlickGuide
-        godanView.showKeyBorders = prefs.showKeyBorders
-        godanView.useHalfWidthSpace = prefs.useHalfWidthSpace
-        godanView.flickSensitivityValue = prefs.flickSensitivity
-
-        flickView.setPalette(palette)
-        flickView.setKeyboardFont(font)
-        flickView.showPopup = prefs.showPopup
-        flickView.showFlickGuide = prefs.showFlickGuide
-        flickView.showKeyBorders = prefs.showKeyBorders
-        flickView.useHalfWidthSpace = prefs.useHalfWidthSpace
-        flickView.flickSensitivityValue = prefs.flickSensitivity
-
-        qwertyView.setPalette(palette)
-        qwertyView.setKeyboardFont(font)
-        qwertyView.showPopup = prefs.showPopup
-        qwertyView.showNumberRow = prefs.showQwertyNumberRow
-        qwertyView.showKeyBorders = prefs.showKeyBorders
-        qwertyView.flickSensitivityValue = prefs.flickSensitivity
-
-        symbolView.setPalette(palette)
-        symbolView.setKeyboardFont(font)
-        symbolView.showKeyBorders = prefs.showKeyBorders
-
-        val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
-        prefs.clipboardRetention.applyTo(clipboardStore)
-        if (clipboardEnabled) {
-            clipboardStore.recordingEnabled = !isEffectiveIncognito()
-            clipboardStore.pruneExpired()
-            clipboardStore.startObserving()
-        } else {
-            clipboardStore.recordingEnabled = false
-            clipboardStore.stopObserving()
-            clipboardStore.clearUnpinned()
+    private fun buildAppearanceTargets(): ImeAppearanceTargets? {
+        if (!::rootContainer.isInitialized ||
+            !::candidateBar.isInitialized ||
+            !::keyboardContainer.isInitialized ||
+            !::godanView.isInitialized
+        ) {
+            return null
         }
-        clipboardView.historyRecordingEnabled = clipboardEnabled
-        clipboardView.setPalette(palette)
-        clipboardView.setKeyboardFont(font)
-        clipboardView.showKeyBorders = prefs.showKeyBorders
-
-        textEditingView.setPalette(palette)
-        textEditingView.setKeyboardFont(font)
-        textEditingView.showKeyBorders = prefs.showKeyBorders
-
-        numberView.setPalette(palette)
-        numberView.setKeyboardFont(font)
-        numberView.showKeyBorders = prefs.showKeyBorders
-
-        val oneHanded = prefs.oneHandedMode
-        val widthPx = resources.displayMetrics.widthPixels
-        val shellLp = scaledImeContainer.layoutParams as FrameLayout.LayoutParams
-        val effectiveScale: Float
-        val emptyWidth: Int
-
-        if (oneHanded == OneHandedMode.OFF) {
-            effectiveScale = 1f
-            emptyWidth = 0
-            shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            shellLp.gravity = Gravity.BOTTOM
-        } else {
-            val desiredScale = prefs.oneHandedScale / 100f
-            val rawShellWidth = (widthPx * desiredScale).toInt()
-            emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(dp(40))
-            val shellWidth = (widthPx - emptyWidth).coerceAtLeast(dp(180))
-            effectiveScale = (shellWidth.toFloat() / widthPx.coerceAtLeast(1).toFloat()).coerceIn(0.5f, 1f)
-            shellLp.width = shellWidth
-            shellLp.gravity = Gravity.BOTTOM or if (oneHanded == OneHandedMode.LEFT) Gravity.START else Gravity.END
-        }
-        scaledImeContainer.unscaledWidthPx = widthPx
-        scaledImeContainer.contentScale = effectiveScale
-        scaledImeContainer.layoutParams = shellLp
-        oneHandedSidePanel.bind(
-            mode = oneHanded,
-            emptyWidthPx = emptyWidth,
-            scalePercent = prefs.oneHandedScale,
-            toolbarIconColor = palette.toolbarIcon,
+        return ImeAppearanceTargets(
+            rootContainer = rootContainer,
+            keyboardAreaFrame = keyboardAreaFrame,
+            imeShell = imeShell,
+            scaledImeContainer = scaledImeContainer,
+            oneHandedSidePanel = oneHandedSidePanel,
+            clipboardEditPopup = clipboardEditPopup,
+            candidateBar = candidateBar,
+            keyboardContainer = keyboardContainer,
+            godanView = godanView,
+            flickView = flickView,
+            qwertyView = qwertyView,
+            symbolView = symbolView,
+            clipboardView = clipboardView,
+            textEditingView = textEditingView,
+            numberView = numberView,
         )
-        updateHeightsForExpansion(candidateBar.isExpanded)
+    }
+
+    private fun applyAllPreferences() {
+        val targets = buildAppearanceTargets() ?: return
+        appearanceController.applyAllPreferences(
+            context = this,
+            targets = targets,
+            prefs = prefs,
+            clipboardStore = clipboardStore,
+            layerController = layerController,
+            isEffectiveIncognito = isEffectiveIncognito(),
+            isTemporaryIncognito = isTemporaryIncognito,
+        )
     }
 
     private fun updateHeightsForExpansion(expanded: Boolean) {
-        val kbdHeight = keyboardHeightPx()
-        val barLp = candidateBar.layoutParams as LinearLayout.LayoutParams
-        val kbdLp = keyboardContainer.layoutParams as LinearLayout.LayoutParams
-        val useTwoRows = ::candidateBar.isInitialized && prefs.twoRowCandidates && candidateBar.hasCandidates
-        val barBaseHeight = if (useTwoRows) dp(80) else dp(46)
-        if (activeLayer == ActiveLayer.SYMBOLS || activeLayer == ActiveLayer.CLIPBOARD || activeLayer == ActiveLayer.TEXT_EDITING) {
-            candidateBar.isVisible = false
-            keyboardContainer.isVisible = true
-            kbdLp.height = dp(46) + kbdHeight
-        } else if (expanded) {
-            candidateBar.isVisible = true
-            barLp.height = barBaseHeight + kbdHeight
-            keyboardContainer.isVisible = false
-        } else {
-            candidateBar.isVisible = true
-            barLp.height = barBaseHeight
-            kbdLp.height = kbdHeight
-            keyboardContainer.isVisible = true
-        }
-        candidateBar.layoutParams = barLp
-        keyboardContainer.layoutParams = kbdLp
-        if (::scaledImeContainer.isInitialized) {
-            scaledImeContainer.requestLayout()
-        }
-        if (::oneHandedSidePanel.isInitialized) {
-            val unscaledTotalHeight = (if (candidateBar.isVisible) barLp.height else 0) +
-                (if (keyboardContainer.isVisible) kbdLp.height else 0)
-            val visualTotalHeight = if (::scaledImeContainer.isInitialized) {
-                (unscaledTotalHeight * scaledImeContainer.contentScale).roundToInt()
-            } else {
-                unscaledTotalHeight
-            }
-            oneHandedSidePanel.updateHeightIfVisible(visualTotalHeight)
-        }
-    }
-
-    private fun keyboardHeightPx(): Int {
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val baseDp = if (isLandscape) 176 else 250
-        return dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
+        val targets = buildAppearanceTargets() ?: return
+        appearanceController.updateHeightsForExpansion(
+            context = this,
+            targets = targets,
+            prefs = prefs,
+            layerController = layerController,
+            expanded = expanded,
+        )
     }
 
     private fun resolveCurrentPalette(): GboardDefaultPalette.Palette =
-        ThemePaletteResolver.resolve(this, prefs.themeMode)
+        appearanceController.resolvePalette(this, prefs)
 
     private fun setDeleteRepeat(active: Boolean) {
         val host = if (::rootContainer.isInitialized) rootContainer else null
         feedbackController.setDeleteRepeat(active, host) {
-            if ((activeLayer == ActiveLayer.GODAN || activeLayer == ActiveLayer.FLICK_JP) && editorSync.hasPreeditInEditor) {
+            if ((layerController.activeLayer == ActiveLayer.GODAN || layerController.activeLayer == ActiveLayer.FLICK_JP) && editorSync.hasPreeditInEditor) {
                 mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
             } else {
                 performEditorBackspace()
@@ -1466,7 +1149,7 @@ class GodanistImeService : InputMethodService(),
         predictionCoordinator.recordCommittedToken(
             token = token,
             nextWordHistory = if (::nextWordHistory.isInitialized) nextWordHistory else null,
-            canLearnJapanese = prefs.learningEnabled && !isEffectiveIncognito() && isJapaneseMode,
+            canLearnJapanese = prefs.learningEnabled && !isEffectiveIncognito() && layerController.isJapaneseMode,
         )
     }
 

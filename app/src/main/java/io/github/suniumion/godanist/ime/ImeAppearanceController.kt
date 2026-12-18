@@ -1,0 +1,202 @@
+package io.github.suniumion.godanist.ime
+
+import android.content.Context
+import android.content.res.Configuration
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.core.view.isVisible
+import io.github.suniumion.godanist.clipboard.ClipboardEditPopupView
+import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
+import io.github.suniumion.godanist.clipboard.ClipboardKeyboardView
+import io.github.suniumion.godanist.keyboard.editing.TextEditingKeyboardView
+import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView
+import io.github.suniumion.godanist.godan.GodanKeyboardView
+import io.github.suniumion.godanist.keyboard.number.NumberKeyboardView
+import io.github.suniumion.godanist.keyboard.qwerty.QwertyKeyboardView
+import io.github.suniumion.godanist.keyboard.symbol.SymbolKeyboardView
+import io.github.suniumion.godanist.settings.ClipboardRetention
+import io.github.suniumion.godanist.settings.OneHandedMode
+import io.github.suniumion.godanist.settings.PreferencesRepository
+import io.github.suniumion.godanist.theme.GboardDefaultPalette
+import io.github.suniumion.godanist.theme.KeyboardFontResolver
+import io.github.suniumion.godanist.theme.ThemePaletteResolver
+import io.github.suniumion.godanist.ui.CandidateBarView
+import io.github.suniumion.godanist.ui.dp
+import kotlin.math.roundToInt
+
+internal class ImeAppearanceTargets(
+    val rootContainer: LinearLayout,
+    val keyboardAreaFrame: FrameLayout,
+    val imeShell: LinearLayout,
+    val scaledImeContainer: ScaledImeContainer,
+    val oneHandedSidePanel: OneHandedSidePanelView,
+    val clipboardEditPopup: ClipboardEditPopupView,
+    val candidateBar: CandidateBarView,
+    val keyboardContainer: FrameLayout,
+    val godanView: GodanKeyboardView,
+    val flickView: FlickKeyboardView,
+    val qwertyView: QwertyKeyboardView,
+    val symbolView: SymbolKeyboardView,
+    val clipboardView: ClipboardKeyboardView,
+    val textEditingView: TextEditingKeyboardView,
+    val numberView: NumberKeyboardView,
+)
+
+internal class ImeAppearanceController {
+
+    fun resolvePalette(context: Context, prefs: PreferencesRepository): GboardDefaultPalette.Palette =
+        ThemePaletteResolver.resolve(context, prefs.themeMode)
+
+    fun applyAllPreferences(
+        context: Context,
+        targets: ImeAppearanceTargets,
+        prefs: PreferencesRepository,
+        clipboardStore: ClipboardHistoryStore,
+        layerController: ImeLayerController,
+        isEffectiveIncognito: Boolean,
+        isTemporaryIncognito: Boolean,
+    ) {
+        val palette = resolvePalette(context, prefs)
+        val font = KeyboardFontResolver.resolve(context, prefs.keyboardFont)
+
+        targets.rootContainer.background = null
+        targets.keyboardAreaFrame.setBackgroundColor(palette.background)
+        targets.imeShell.setBackgroundColor(palette.background)
+
+        targets.clipboardEditPopup.setPalette(palette)
+        targets.clipboardEditPopup.setKeyboardFont(font)
+
+        targets.candidateBar.setPalette(palette)
+        targets.candidateBar.setKeyboardFont(font)
+        targets.candidateBar.setOneHandedActive(prefs.oneHandedMode != OneHandedMode.OFF)
+        targets.candidateBar.setIncognitoActive(isTemporaryIncognito)
+        targets.candidateBar.setTwoRowMode(prefs.twoRowCandidates)
+
+        targets.godanView.setPalette(palette)
+        targets.godanView.setKeyboardFont(font)
+        targets.godanView.layoutStyle = prefs.godanLayoutStyle
+        targets.godanView.showPopup = prefs.showPopup
+        targets.godanView.showDirectionalHints = prefs.showFlickGuide
+        targets.godanView.showKeyBorders = prefs.showKeyBorders
+        targets.godanView.useHalfWidthSpace = prefs.useHalfWidthSpace
+        targets.godanView.flickSensitivityValue = prefs.flickSensitivity
+
+        targets.flickView.setPalette(palette)
+        targets.flickView.setKeyboardFont(font)
+        targets.flickView.showPopup = prefs.showPopup
+        targets.flickView.showFlickGuide = prefs.showFlickGuide
+        targets.flickView.showKeyBorders = prefs.showKeyBorders
+        targets.flickView.useHalfWidthSpace = prefs.useHalfWidthSpace
+        targets.flickView.flickSensitivityValue = prefs.flickSensitivity
+
+        targets.qwertyView.setPalette(palette)
+        targets.qwertyView.setKeyboardFont(font)
+        targets.qwertyView.showPopup = prefs.showPopup
+        targets.qwertyView.showNumberRow = prefs.showQwertyNumberRow
+        targets.qwertyView.showKeyBorders = prefs.showKeyBorders
+        targets.qwertyView.flickSensitivityValue = prefs.flickSensitivity
+
+        targets.symbolView.setPalette(palette)
+        targets.symbolView.setKeyboardFont(font)
+        targets.symbolView.showKeyBorders = prefs.showKeyBorders
+
+        val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
+        prefs.clipboardRetention.applyTo(clipboardStore)
+        if (clipboardEnabled) {
+            clipboardStore.recordingEnabled = !isEffectiveIncognito
+            clipboardStore.pruneExpired()
+            clipboardStore.startObserving()
+        } else {
+            clipboardStore.recordingEnabled = false
+            clipboardStore.stopObserving()
+            clipboardStore.clearUnpinned()
+        }
+        targets.clipboardView.historyRecordingEnabled = clipboardEnabled
+        targets.clipboardView.setPalette(palette)
+        targets.clipboardView.setKeyboardFont(font)
+        targets.clipboardView.showKeyBorders = prefs.showKeyBorders
+
+        targets.textEditingView.setPalette(palette)
+        targets.textEditingView.setKeyboardFont(font)
+        targets.textEditingView.showKeyBorders = prefs.showKeyBorders
+
+        targets.numberView.setPalette(palette)
+        targets.numberView.setKeyboardFont(font)
+        targets.numberView.showKeyBorders = prefs.showKeyBorders
+
+        val oneHanded = prefs.oneHandedMode
+        val widthPx = context.resources.displayMetrics.widthPixels
+        val shellLp = targets.scaledImeContainer.layoutParams as FrameLayout.LayoutParams
+        val effectiveScale: Float
+        val emptyWidth: Int
+
+        if (oneHanded == OneHandedMode.OFF) {
+            effectiveScale = 1f
+            emptyWidth = 0
+            shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            shellLp.gravity = Gravity.BOTTOM
+        } else {
+            val desiredScale = prefs.oneHandedScale / 100f
+            val rawShellWidth = (widthPx * desiredScale).toInt()
+            emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(context.dp(40))
+            val shellWidth = (widthPx - emptyWidth).coerceAtLeast(context.dp(180))
+            effectiveScale = (shellWidth.toFloat() / widthPx.coerceAtLeast(1).toFloat()).coerceIn(0.5f, 1f)
+            shellLp.width = shellWidth
+            shellLp.gravity = Gravity.BOTTOM or if (oneHanded == OneHandedMode.LEFT) Gravity.START else Gravity.END
+        }
+        targets.scaledImeContainer.unscaledWidthPx = widthPx
+        targets.scaledImeContainer.contentScale = effectiveScale
+        targets.scaledImeContainer.layoutParams = shellLp
+        targets.oneHandedSidePanel.bind(
+            mode = oneHanded,
+            emptyWidthPx = emptyWidth,
+            scalePercent = prefs.oneHandedScale,
+            toolbarIconColor = palette.toolbarIcon,
+        )
+        updateHeightsForExpansion(context, targets, prefs, layerController, targets.candidateBar.isExpanded)
+    }
+
+    fun updateHeightsForExpansion(
+        context: Context,
+        targets: ImeAppearanceTargets,
+        prefs: PreferencesRepository,
+        layerController: ImeLayerController,
+        expanded: Boolean,
+    ) {
+        val kbdHeight = keyboardHeightPx(context, prefs)
+        val barLp = targets.candidateBar.layoutParams as LinearLayout.LayoutParams
+        val kbdLp = targets.keyboardContainer.layoutParams as LinearLayout.LayoutParams
+        val useTwoRows = prefs.twoRowCandidates && targets.candidateBar.hasCandidates
+        val barBaseHeight = if (useTwoRows) context.dp(80) else context.dp(46)
+        if (layerController.isOverlayLayer()) {
+            targets.candidateBar.isVisible = false
+            targets.keyboardContainer.isVisible = true
+            kbdLp.height = context.dp(46) + kbdHeight
+        } else if (expanded) {
+            targets.candidateBar.isVisible = true
+            barLp.height = barBaseHeight + kbdHeight
+            targets.keyboardContainer.isVisible = false
+        } else {
+            targets.candidateBar.isVisible = true
+            barLp.height = barBaseHeight
+            kbdLp.height = kbdHeight
+            targets.keyboardContainer.isVisible = true
+        }
+        targets.candidateBar.layoutParams = barLp
+        targets.keyboardContainer.layoutParams = kbdLp
+        targets.scaledImeContainer.requestLayout()
+
+        val unscaledTotalHeight = (if (targets.candidateBar.isVisible) barLp.height else 0) +
+            (if (targets.keyboardContainer.isVisible) kbdLp.height else 0)
+        val visualTotalHeight = (unscaledTotalHeight * targets.scaledImeContainer.contentScale).roundToInt()
+        targets.oneHandedSidePanel.updateHeightIfVisible(visualTotalHeight)
+    }
+
+    fun keyboardHeightPx(context: Context, prefs: PreferencesRepository): Int {
+        val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val baseDp = if (isLandscape) 176 else 250
+        return context.dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
+    }
+}
