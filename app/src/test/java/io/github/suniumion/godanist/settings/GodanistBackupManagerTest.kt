@@ -98,6 +98,7 @@ class GodanistBackupManagerTest {
             ),
         )
         val srcClip = ClipboardHistoryStore(MapSharedPreferences()).apply {
+            recordingEnabled = true
             record("unpinned-entry")
             record("pinned-entry")
             togglePin(getEntries().first { it.text == "pinned-entry" }.id)

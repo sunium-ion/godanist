@@ -176,7 +176,8 @@ class GodanistImeService : InputMethodService(),
         ).apply {
             prefs.clipboardRetention.applyTo(this)
             val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
-            recordingEnabled = clipboardEnabled
+            // Fail-closed: recording stays disabled until onStartInputView/syncIncognitoState verifies a non-incognito editor.
+            recordingEnabled = false
             attachSystemClipboard(this@GodanistImeService)
             onChanged = {
                 mainHandler.post {
@@ -199,9 +200,7 @@ class GodanistImeService : InputMethodService(),
                     )
                 }
             }
-            if (clipboardEnabled) {
-                startObserving()
-            } else {
+            if (!clipboardEnabled) {
                 clearUnpinned()
             }
         }
@@ -299,6 +298,7 @@ class GodanistImeService : InputMethodService(),
             insets
         }
 
+        syncIncognitoState()
         applyAllPreferences()
         updateActiveLayerViews()
         refreshClipboardInlineSuggestions()
@@ -369,18 +369,18 @@ class GodanistImeService : InputMethodService(),
             performKeyFeedback()
             isTemporaryIncognito = !isTemporaryIncognito
             candidateBar.setIncognitoActive(isTemporaryIncognito)
+            resetTransientInputState()
+            if (!editorSync.hasPreeditInEditor) {
+                mozc.resetContext()
+            }
             syncIncognitoState()
-            if (isTemporaryIncognito) {
-                resetTransientInputState()
-                if (!editorSync.hasPreeditInEditor) {
-                    if (isEnglishTextLayer()) {
-                        updateEnglishPredictions()
-                    } else {
-                        candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
-                    }
+            refreshClipboardInlineSuggestions()
+            if (!editorSync.hasPreeditInEditor) {
+                if (isEnglishTextLayer()) {
+                    updateEnglishPredictions()
+                } else {
+                    candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
                 }
-            } else if (isEnglishTextLayer() && !editorSync.hasPreeditInEditor) {
-                updateEnglishPredictions()
             }
         }
         onExpandChanged = { expanded -> updateHeightsForExpansion(expanded) }
@@ -570,7 +570,7 @@ class GodanistImeService : InputMethodService(),
 
     override fun onWindowShown() {
         super.onWindowShown()
-        if (::clipboardStore.isInitialized) {
+        if (::clipboardStore.isInitialized && !isEffectiveIncognito()) {
             clipboardStore.syncFromSystemClipboard()
         }
         refreshClipboardInlineSuggestions()
@@ -616,6 +616,10 @@ class GodanistImeService : InputMethodService(),
         }
         if (finishingInput) {
             inlineAutofill.reset()
+            if (::clipboardStore.isInitialized) {
+                clipboardStore.recordingEnabled = false
+                clipboardStore.stopObserving()
+            }
         }
     }
 
@@ -1116,7 +1120,13 @@ class GodanistImeService : InputMethodService(),
             symbolView.recordHistory = !effectiveLearningOff
         }
         if (::clipboardStore.isInitialized) {
-            clipboardStore.recordingEnabled = prefs.clipboardRetention != ClipboardRetention.OFF && !editorOrTempIncognito
+            val activeClipboard = prefs.clipboardRetention != ClipboardRetention.OFF && !editorOrTempIncognito
+            clipboardStore.recordingEnabled = activeClipboard
+            if (activeClipboard) {
+                clipboardStore.startObserving()
+            } else {
+                clipboardStore.stopObserving()
+            }
         }
     }
 
@@ -1167,17 +1177,20 @@ class GodanistImeService : InputMethodService(),
             englishPredictor = englishPredictor,
             ic = ic,
             useHistory = prefs.learningEnabled && !isEffectiveIncognito(),
-            otpAutoFillEnabled = prefs.otpAutoFillEnabled,
+            otpAutoFillEnabled = isOtpAllowed(),
             hasPreedit = editorSync.hasPreeditInEditor,
             otpLabel = getString(R.string.candidate_otp_label),
         )
         candidateBar.submitCandidates(items, focusedIndex = -1)
     }
 
+    private fun isOtpAllowed(): Boolean =
+        prefs.otpAutoFillEnabled && ImeEditorController.shouldOfferOtp(activeEditorInfo(), isTemporaryIncognito)
+
     private fun prependOtpCandidateIfAvailable(items: List<MozcCandidateItem>): List<MozcCandidateItem> =
         predictionCoordinator.prependOtpIfAvailable(
             items = items,
-            otpAutoFillEnabled = prefs.otpAutoFillEnabled,
+            otpAutoFillEnabled = isOtpAllowed(),
             hasPreedit = editorSync.hasPreeditInEditor,
             otpLabel = getString(R.string.candidate_otp_label),
         )

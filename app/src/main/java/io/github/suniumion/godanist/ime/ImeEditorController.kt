@@ -1,6 +1,5 @@
 package io.github.suniumion.godanist.ime
 
-import android.os.Build
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -13,9 +12,7 @@ internal object ImeEditorController {
     fun isIncognitoEditor(info: EditorInfo?, isTemporaryIncognito: Boolean): Boolean {
         if (isTemporaryIncognito) return true
         if (info == null) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
-        ) {
+        if ((info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0) {
             return true
         }
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
@@ -23,6 +20,15 @@ internal object ImeEditorController {
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    fun shouldOfferOtp(info: EditorInfo?, isTemporaryIncognito: Boolean): Boolean {
+        if (isIncognitoEditor(info, isTemporaryIncognito)) return false
+        if (info == null) return true
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return variation != InputType.TYPE_TEXT_VARIATION_URI &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
     }
 
     fun shouldAppendSpaceAfterEnglishPrediction(info: EditorInfo?): Boolean {

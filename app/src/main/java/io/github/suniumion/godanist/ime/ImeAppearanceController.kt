@@ -115,16 +115,20 @@ internal class ImeAppearanceController {
         targets.qwertyView.punctuationCommaText = punct.commaText
         targets.qwertyView.punctuationPeriodText = punct.periodText
 
+        targets.symbolView.recordHistory = prefs.learningEnabled && !isEffectiveIncognito
+
         val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
         prefs.clipboardRetention.applyTo(clipboardStore)
-        if (clipboardEnabled) {
-            clipboardStore.recordingEnabled = !isEffectiveIncognito
+        if (clipboardEnabled && !isEffectiveIncognito) {
+            clipboardStore.recordingEnabled = true
             clipboardStore.pruneExpired()
             clipboardStore.startObserving()
         } else {
             clipboardStore.recordingEnabled = false
             clipboardStore.stopObserving()
-            clipboardStore.clearUnpinned()
+            if (!clipboardEnabled) {
+                clipboardStore.clearUnpinned()
+            }
         }
         targets.clipboardView.historyRecordingEnabled = clipboardEnabled
 

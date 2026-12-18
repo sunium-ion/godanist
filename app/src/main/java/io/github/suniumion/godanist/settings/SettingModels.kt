@@ -77,7 +77,7 @@ enum class ClipboardRetention(val prefValue: String, val durationMs: Long?) {
 
     companion object {
         fun fromPref(value: String?): ClipboardRetention =
-            entries.firstOrNull { it.prefValue == value } ?: TWENTY_FOUR_HOURS
+            entries.firstOrNull { it.prefValue == value } ?: OFF
     }
 }
 

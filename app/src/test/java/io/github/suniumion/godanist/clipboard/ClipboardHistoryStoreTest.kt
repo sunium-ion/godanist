@@ -9,11 +9,27 @@ import org.junit.Test
 
 class ClipboardHistoryStoreTest {
 
+    private fun newEnabledStore(
+        prefs: InMemorySharedPreferences = InMemorySharedPreferences(),
+        maxSize: Int = ClipboardHistoryStore.DEFAULT_MAX_SIZE,
+        nowProvider: () -> Long = { System.currentTimeMillis() },
+    ): ClipboardHistoryStore = ClipboardHistoryStore(prefs, maxSize = maxSize, nowProvider = nowProvider).apply {
+        recordingEnabled = true
+    }
+
+    @Test
+    fun defaultsToFailClosedUntilExplicitlyEnabled() {
+        val store = ClipboardHistoryStore(InMemorySharedPreferences())
+        assertFalse(store.recordingEnabled)
+        assertFalse(store.record("secret-password"))
+        assertTrue(store.getEntries().isEmpty())
+        assertEquals(ClipboardRetention.OFF, ClipboardRetention.fromPref(null))
+    }
+
     @Test
     fun recordMaintainsMruDedupAndEscapesSpecialChars() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 4, nowProvider = { tick++ })
+        val store = newEnabledStore(maxSize = 4, nowProvider = { tick++ })
 
         assertFalse(store.record(""))
         assertFalse(store.record("   "))
@@ -31,8 +47,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun pinPreservesPriorityAcrossEvictionAndClearUnpinned() {
         var tick = 2000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 3, nowProvider = { tick++ })
+        val store = newEnabledStore(maxSize = 3, nowProvider = { tick++ })
 
         store.record("first")
         store.record("second")
@@ -60,8 +75,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun retentionExpiresOldUnpinnedEntriesWhileKeepingPinnedAndRecent() {
         var now = 1_000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { now })
+        val store = newEnabledStore(maxSize = 10, nowProvider = { now })
 
         store.record("pinned-old")
         val pinnedId = store.getEntries().first().id
@@ -86,8 +100,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun minTimestampExpiresEntriesBeforeBootWhileKeepingPinnedAndPostBoot() {
         var now = 1_000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { now })
+        val store = newEnabledStore(maxSize = 10, nowProvider = { now })
 
         store.record("pinned-before-boot")
         store.togglePin(store.getEntries().first().id)
@@ -107,14 +120,13 @@ class ClipboardHistoryStoreTest {
     @Test
     fun offRetentionDisablesSyncAndClearUnpinnedIsIdempotent() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
         var changeCount = 0
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ }).apply {
+        val store = newEnabledStore(maxSize = 10, nowProvider = { tick++ }).apply {
             onChanged = { changeCount++ }
         }
 
         assertEquals(ClipboardRetention.OFF, ClipboardRetention.fromPref("off"))
-        assertEquals(ClipboardRetention.TWENTY_FOUR_HOURS, ClipboardRetention.fromPref(null))
+        assertEquals(ClipboardRetention.OFF, ClipboardRetention.fromPref(null))
 
         store.record("pinned-item")
         store.togglePin(store.getEntries().first().id)
@@ -137,8 +149,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun pinMovesEntryStraightToTopAndUnpinPlacesAfterPinned() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ })
+        val store = newEnabledStore(maxSize = 10, nowProvider = { tick++ })
 
         store.record("first")
         store.record("second")
@@ -165,8 +176,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun updateTextUpdatesInPlaceValidatesAndDeduplicates() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ })
+        val store = newEnabledStore(maxSize = 10, nowProvider = { tick++ })
 
         store.record("alpha")
         store.record("beta")
@@ -196,8 +206,7 @@ class ClipboardHistoryStoreTest {
     @Test
     fun recordExtractsEmbeddedEntitiesAndPreservesPinnedEntities() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ })
+        val store = newEnabledStore(maxSize = 10, nowProvider = { tick++ })
 
         // Pre-pin the phone number before copying a longer message containing it
         store.record("090-1234-5678")
@@ -228,9 +237,8 @@ class ClipboardHistoryStoreTest {
     @Test
     fun onRecordedEmitsFullTextAndExtractedEntities() {
         var tick = 1000L
-        val prefs = InMemorySharedPreferences()
         val recordedBatches = mutableListOf<List<String>>()
-        val store = ClipboardHistoryStore(prefs, maxSize = 10, nowProvider = { tick++ }).apply {
+        val store = newEnabledStore(maxSize = 10, nowProvider = { tick++ }).apply {
             onRecorded = { recordedBatches += it }
         }
 

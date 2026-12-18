@@ -44,7 +44,7 @@ class SymbolKeyboardView @JvmOverloads constructor(
             gridAdapter.notifyDataSetChanged()
         }
 
-    var recordHistory: Boolean = true
+    var recordHistory: Boolean = false
 
     var onLiteral: (String) -> Unit = {}
     var onDirectLiteral: (String) -> Unit = {}

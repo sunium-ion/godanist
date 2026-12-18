@@ -34,7 +34,7 @@ class ClipboardHistoryStore(
     @Volatile
     var minTimestampMs: Long? = null
     @Volatile
-    var recordingEnabled: Boolean = true
+    var recordingEnabled: Boolean = false
 
     fun attachSystemClipboard(context: Context) {
         appContext = context.applicationContext
@@ -68,11 +68,11 @@ class ClipboardHistoryStore(
             return false
         } ?: return false
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val isSensitive = clip.description?.extras
-                ?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
-            if (isSensitive) return false
-        }
+        val extras = clip.description?.extras
+        val isSensitive = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) ||
+            extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
+        if (isSensitive) return false
 
         if (clip.itemCount <= 0) return false
         val rawText = runCatching {
