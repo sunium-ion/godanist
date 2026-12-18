@@ -9,7 +9,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
 import androidx.core.graphics.ColorUtils
-import io.github.suniumion.godanist.godan.GodanDirection
+import io.github.suniumion.godanist.keyboard.godan.GodanDirection
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.min
 

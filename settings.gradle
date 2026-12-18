@@ -17,4 +17,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Godanist"
 include ':app'
-include ':godan_keyboard'

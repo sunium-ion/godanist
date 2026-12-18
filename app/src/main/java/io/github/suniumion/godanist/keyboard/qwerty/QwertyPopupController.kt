@@ -10,8 +10,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
-import io.github.suniumion.godanist.godan.GodanCommand
-import io.github.suniumion.godanist.godan.GodanFlickPopup
+import io.github.suniumion.godanist.keyboard.godan.GodanCommand
+import io.github.suniumion.godanist.keyboard.godan.GodanFlickPopup
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 
 internal class QwertyPopupController(

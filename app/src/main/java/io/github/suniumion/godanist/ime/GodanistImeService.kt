@@ -30,8 +30,8 @@ import io.github.suniumion.godanist.clipboard.ClipboardEditPopupView
 import io.github.suniumion.godanist.clipboard.ClipboardEntry
 import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.clipboard.ClipboardKeyboardView
-import io.github.suniumion.godanist.godan.GodanCommand
-import io.github.suniumion.godanist.godan.GodanKeyboardView
+import io.github.suniumion.godanist.keyboard.godan.GodanCommand
+import io.github.suniumion.godanist.keyboard.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.flick.FlickCommand
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardMode
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView

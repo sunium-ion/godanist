@@ -28,7 +28,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.suniumion.godanist.R
-import io.github.suniumion.godanist.godan.GodanLayoutStyle
+import io.github.suniumion.godanist.keyboard.godan.GodanLayoutStyle
 import io.github.suniumion.godanist.theme.KeyboardFontResolver
 import io.github.suniumion.godanist.theme.ThemePaletteResolver
 

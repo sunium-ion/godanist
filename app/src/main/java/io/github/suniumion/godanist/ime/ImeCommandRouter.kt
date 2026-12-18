@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
-import io.github.suniumion.godanist.godan.GodanCommand
+import io.github.suniumion.godanist.keyboard.godan.GodanCommand
 import io.github.suniumion.godanist.keyboard.editing.TextEditingCommand
 import io.github.suniumion.godanist.keyboard.flick.FlickCommand
 import io.github.suniumion.godanist.keyboard.number.NumberCommand

@@ -2,7 +2,7 @@ package io.github.suniumion.godanist.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.suniumion.godanist.godan.GodanLayoutStyle
+import io.github.suniumion.godanist.keyboard.godan.GodanLayoutStyle
 
 class PreferencesRepository(context: Context) {
     val prefs: SharedPreferences =

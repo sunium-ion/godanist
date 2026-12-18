@@ -1,7 +1,7 @@
 package io.github.suniumion.godanist.keyboard.flick
 
 import android.graphics.Typeface
-import io.github.suniumion.godanist.godan.GodanDirection
+import io.github.suniumion.godanist.keyboard.godan.GodanDirection
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 

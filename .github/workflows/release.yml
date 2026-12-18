@@ -50,7 +50,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :godan_keyboard:testDebugUnitTest :app:testDebugUnitTest assembleRelease
+          ./gradlew :app:testDebugUnitTest assembleRelease
 
       - name: Package release assets
         run: |

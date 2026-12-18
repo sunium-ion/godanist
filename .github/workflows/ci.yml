@@ -27,4 +27,4 @@ jobs:
       - name: Run unit tests and build Debug & Release APKs
         run: |
           chmod +x gradlew
-          ./gradlew :godan_keyboard:testDebugUnitTest :app:testDebugUnitTest assembleDebug assembleRelease
+          ./gradlew :app:testDebugUnitTest assembleDebug assembleRelease

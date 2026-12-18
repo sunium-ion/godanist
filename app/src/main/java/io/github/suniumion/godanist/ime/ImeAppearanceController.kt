@@ -12,7 +12,7 @@ import io.github.suniumion.godanist.clipboard.ClipboardHistoryStore
 import io.github.suniumion.godanist.clipboard.ClipboardKeyboardView
 import io.github.suniumion.godanist.keyboard.editing.TextEditingKeyboardView
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView
-import io.github.suniumion.godanist.godan.GodanKeyboardView
+import io.github.suniumion.godanist.keyboard.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.number.NumberKeyboardView
 import io.github.suniumion.godanist.keyboard.qwerty.QwertyKeyboardView
 import io.github.suniumion.godanist.keyboard.symbol.SymbolKeyboardView

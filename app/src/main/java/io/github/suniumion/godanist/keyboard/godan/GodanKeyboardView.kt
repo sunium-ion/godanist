@@ -1,4 +1,4 @@
-package io.github.suniumion.godanist.godan
+package io.github.suniumion.godanist.keyboard.godan
 
 import android.content.Context
 import android.content.res.Configuration

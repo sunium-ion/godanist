@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.card.MaterialCardView
 import io.github.suniumion.godanist.R
-import io.github.suniumion.godanist.godan.GodanKeyboardView
+import io.github.suniumion.godanist.keyboard.godan.GodanKeyboardView
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardMode
 import io.github.suniumion.godanist.keyboard.flick.FlickKeyboardView
 import io.github.suniumion.godanist.keyboard.qwerty.QwertyKeyboardView

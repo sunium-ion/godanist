@@ -13,9 +13,9 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import io.github.suniumion.godanist.godan.GodanCommand
-import io.github.suniumion.godanist.godan.GodanDirection
-import io.github.suniumion.godanist.godan.GodanFlickPopup
+import io.github.suniumion.godanist.keyboard.godan.GodanCommand
+import io.github.suniumion.godanist.keyboard.godan.GodanDirection
+import io.github.suniumion.godanist.keyboard.godan.GodanFlickPopup
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.GboardDefaultPalette
 import kotlin.math.abs

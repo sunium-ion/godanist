@@ -1,4 +1,4 @@
-package io.github.suniumion.godanist.godan
+package io.github.suniumion.godanist.keyboard.godan
 
 /**
  * Stateless preedit engine for the Godan layout (used for unit verification and preview rendering).

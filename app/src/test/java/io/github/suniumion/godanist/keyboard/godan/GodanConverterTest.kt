@@ -1,4 +1,4 @@
-package io.github.suniumion.godanist.godan
+package io.github.suniumion.godanist.keyboard.godan
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

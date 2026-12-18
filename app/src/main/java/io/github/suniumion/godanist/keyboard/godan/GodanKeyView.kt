@@ -1,4 +1,4 @@
-package io.github.suniumion.godanist.godan
+package io.github.suniumion.godanist.keyboard.godan
 
 import android.content.Context
 import android.graphics.Canvas
@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
 import androidx.core.graphics.ColorUtils
+import io.github.suniumion.godanist.R
 import io.github.suniumion.godanist.theme.EnterAction
 import io.github.suniumion.godanist.theme.KeyboardKeyIcons
 import kotlin.math.min
