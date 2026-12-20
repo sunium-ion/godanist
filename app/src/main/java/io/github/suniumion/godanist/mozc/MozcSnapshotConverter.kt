@@ -21,6 +21,8 @@ internal object MozcSnapshotConverter {
         output: Output,
         highlightColor: Int,
         committedOverride: String? = null,
+        deletePrecedingOverride: Int? = null,
+        replaceSelection: Boolean = false,
         unconsumedFallbackAction: MozcUiSnapshot.FallbackAction? = null,
         isNwpRequest: Boolean = false,
         unconsumedLiteralText: String? = null,
@@ -62,7 +64,7 @@ internal object MozcSnapshotConverter {
             null
         }
 
-        val deletePreceding = if (output.hasDeletionRange() && output.deletionRange.length > 0) {
+        val deletePreceding = deletePrecedingOverride ?: if (output.hasDeletionRange() && output.deletionRange.length > 0) {
             output.deletionRange.length
         } else {
             0
@@ -100,6 +102,7 @@ internal object MozcSnapshotConverter {
             focusedCandidateIndex = focusedIdx,
             isZeroQuery = rawPreedit.isEmpty() && candidates.isNotEmpty(),
             isNwpContext = rawPreedit.isEmpty() && (isNwpRequest || committed != null),
+            replaceSelection = replaceSelection,
             unconsumedFallbackAction = unconsumedFallbackAction,
             unconsumedLiteralText = unconsumedLiteralText,
         )

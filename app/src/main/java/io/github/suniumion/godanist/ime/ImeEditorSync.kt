@@ -46,8 +46,24 @@ internal class ImeEditorSync {
         expectedCandEnd = -1
     }
 
+    fun syncSelection(selStart: Int, selEnd: Int) {
+        if (hasPreeditInEditor || selStart < 0 || selEnd < 0) return
+        editorSelStart = selStart
+        editorSelEnd = selEnd
+        expectedSelStart = selStart
+        expectedSelEnd = selEnd
+    }
+
     fun applyMozcSnapshot(ic: InputConnection?, snapshot: MozcUiSnapshot) {
         if (ic == null) return
+        if (snapshot.replaceSelection) {
+            if (snapshot.preeditText.isNullOrEmpty() && snapshot.committedText.isNullOrEmpty()) {
+                return
+            }
+            if (!hasPreeditInEditor && ic.getSelectedText(0).isNullOrEmpty()) {
+                return
+            }
+        }
 
         var cursor = when {
             editorCandStart >= 0 -> editorCandStart
@@ -58,6 +74,16 @@ internal class ImeEditorSync {
 
         ic.beginBatchEdit()
         try {
+            if (snapshot.replaceSelection) {
+                if (hasPreeditInEditor) {
+                    ic.setComposingText("", 1)
+                    ic.finishComposingText()
+                    hasPreeditInEditor = false
+                    currentPreeditLength = 0
+                }
+                ic.commitText("", 1)
+                didMutateIc = true
+            }
             if (snapshot.deletePrecedingLength > 0) {
                 if (hasPreeditInEditor) {
                     ic.setComposingText("", 1)

@@ -30,6 +30,7 @@ import kotlin.math.abs
 internal class InImeEditText(context: Context) : EditText(context) {
 
     var onUserCursorMoved: (offset: Int) -> Unit = {}
+    var onSelectionChangedListener: ((selStart: Int, selEnd: Int) -> Unit)? = null
 
     private var isActiveEditing = false
     private var cursorBlinkVisible = true
@@ -143,6 +144,7 @@ internal class InImeEditText(context: Context) : EditText(context) {
         super.onSelectionChanged(selStart, selEnd)
         if (isActiveEditing) {
             revealCaret()
+            onSelectionChangedListener?.invoke(selStart, selEnd)
         }
     }
 

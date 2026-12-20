@@ -120,4 +120,35 @@ class ImeEditorControllerTest {
         assertTrue(ImeEditorController.isIncognitoEditor(numberPassword, isTemporaryIncognito = false))
         assertTrue(ImeEditorController.isIncognitoEditor(webPassword, isTemporaryIncognito = false))
     }
+
+    @Test
+    fun isShortReconvertibleSelectionEnforcesLengthScriptAndPreeditRules() {
+        assertTrue(ImeEditorController.isShortReconvertibleSelection("漢字", hasPreedit = false, isJapaneseMode = true))
+        assertTrue(ImeEditorController.isShortReconvertibleSelection("nihongo", hasPreedit = false, isJapaneseMode = true))
+        assertTrue(
+            ImeEditorController.isShortReconvertibleSelection(
+                "あ".repeat(ImeEditorController.MAX_SPACE_RECONVERT_CODE_POINTS),
+                hasPreedit = false,
+                isJapaneseMode = true,
+            ),
+        )
+        assertFalse(
+            ImeEditorController.isShortReconvertibleSelection(
+                "あ".repeat(ImeEditorController.MAX_SPACE_RECONVERT_CODE_POINTS + 1),
+                hasPreedit = false,
+                isJapaneseMode = true,
+            ),
+        )
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("", hasPreedit = false, isJapaneseMode = true))
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("   ", hasPreedit = false, isJapaneseMode = true))
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("漢字\n次行", hasPreedit = false, isJapaneseMode = true))
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("漢字\t次", hasPreedit = false, isJapaneseMode = true))
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("漢字", hasPreedit = true, isJapaneseMode = true))
+
+        // In English mode, only selections containing Japanese script trigger Space-to-reconvert
+        assertFalse(ImeEditorController.isShortReconvertibleSelection("hello", hasPreedit = false, isJapaneseMode = false))
+        assertTrue(ImeEditorController.isShortReconvertibleSelection("かんじ", hasPreedit = false, isJapaneseMode = false))
+        assertTrue(ImeEditorController.isShortReconvertibleSelection("漢字", hasPreedit = false, isJapaneseMode = false))
+        assertTrue(ImeEditorController.isShortReconvertibleSelection("abcカタカナ", hasPreedit = false, isJapaneseMode = false))
+    }
 }

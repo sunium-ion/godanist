@@ -85,26 +85,32 @@ internal class ImeLayerController {
         activeLayer = ActiveLayer.NUMBER
     }
 
-    fun syncWithLanguageMode(prefs: PreferencesRepository): Pair<SpecialRomanjiTable, CompositionMode> =
+    fun mozcModeForLanguage(prefs: PreferencesRepository): Pair<SpecialRomanjiTable, CompositionMode> =
         if (isJapaneseMode) {
-            val jpMode = prefs.japaneseKeyboard
-            activeLayer = when (jpMode) {
-                JapaneseKeyboardMode.GODAN -> ActiveLayer.GODAN
-                JapaneseKeyboardMode.JAPANESE_FLICK -> ActiveLayer.FLICK_JP
-                JapaneseKeyboardMode.ROMAJI_QWERTY -> ActiveLayer.QWERTY_ROMAJI
-            }
-            val table = when (jpMode) {
+            val table = when (prefs.japaneseKeyboard) {
                 JapaneseKeyboardMode.GODAN -> SpecialRomanjiTable.GODAN_TO_HIRAGANA
                 JapaneseKeyboardMode.JAPANESE_FLICK -> SpecialRomanjiTable.TWELVE_KEYS_TO_HIRAGANA
                 JapaneseKeyboardMode.ROMAJI_QWERTY -> SpecialRomanjiTable.QWERTY_MOBILE_TO_HIRAGANA
             }
             table to CompositionMode.HIRAGANA
         } else {
+            SpecialRomanjiTable.DEFAULT_TABLE to CompositionMode.HALF_ASCII
+        }
+
+    fun syncWithLanguageMode(prefs: PreferencesRepository): Pair<SpecialRomanjiTable, CompositionMode> {
+        if (isJapaneseMode) {
+            activeLayer = when (prefs.japaneseKeyboard) {
+                JapaneseKeyboardMode.GODAN -> ActiveLayer.GODAN
+                JapaneseKeyboardMode.JAPANESE_FLICK -> ActiveLayer.FLICK_JP
+                JapaneseKeyboardMode.ROMAJI_QWERTY -> ActiveLayer.QWERTY_ROMAJI
+            }
+        } else {
             activeLayer = if (prefs.englishKeyboard == EnglishKeyboardMode.FLICK_12KEY) {
                 ActiveLayer.FLICK_EN
             } else {
                 ActiveLayer.QWERTY_EN
             }
-            SpecialRomanjiTable.DEFAULT_TABLE to CompositionMode.HALF_ASCII
         }
+        return mozcModeForLanguage(prefs)
+    }
 }

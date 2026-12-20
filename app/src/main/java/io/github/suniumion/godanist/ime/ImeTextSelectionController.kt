@@ -26,6 +26,35 @@ internal class ImeTextSelectionController {
         focusIndex = null
     }
 
+    fun syncFromExistingSelection(ic: InputConnection?): Boolean {
+        if (ic == null) {
+            reset()
+            return false
+        }
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        val text = extracted?.text
+        if (extracted != null && text != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+            val start = extracted.selectionStart.coerceIn(0, text.length)
+            val end = extracted.selectionEnd.coerceIn(0, text.length)
+            if (start != end) {
+                anchorIndex = start
+                focusIndex = end
+                isSelecting = true
+                return true
+            }
+            reset()
+            return false
+        }
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            anchorIndex = null
+            focusIndex = null
+            isSelecting = true
+            return true
+        }
+        reset()
+        return false
+    }
+
     fun toggleSelection(ic: InputConnection?): Boolean {
         if (!isSelecting) {
             val extracted = ic?.getExtractedText(ExtractedTextRequest(), 0)

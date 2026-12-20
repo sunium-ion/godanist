@@ -105,6 +105,14 @@ internal class GodanKeyView(
             }
         }
 
+    var hasReconvertSelection: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     var showKeyBorders: Boolean = true
         set(value) {
             if (field != value) {
@@ -295,7 +303,7 @@ internal class GodanKeyView(
                 )
                 return
             }
-            cmd == GodanCommand.SPACE && !hasComposingText -> {
+            cmd == GodanCommand.SPACE && !hasComposingText && !hasReconvertSelection -> {
                 KeyboardKeyIcons.drawSpaceBar(
                     canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect, resources.displayMetrics.density),
                     ink, dp(2.0f), iconPaint, iconPath, isHalfWidth = useHalfWidthSpace,
@@ -324,13 +332,15 @@ internal class GodanKeyView(
 
         val text = when {
             spec.isDynamicGlobeMod -> "゛゜"
+            cmd == GodanCommand.SPACE && hasComposingText -> "変換"
+            cmd == GodanCommand.SPACE && hasReconvertSelection -> "再変換"
             cmd == GodanCommand.SPACE -> "変換"
             else -> spec.center.label
         }
         val scale = if (text.length >= 2) 0.38f else 0.48f
         val maxSp = if (text.length >= 2) sp(19.5f) else sp(25f)
         centerPaint.textSize = when {
-            cmd == GodanCommand.SPACE -> sp(15f)
+            cmd == GodanCommand.SPACE -> if (text.length >= 3) sp(13.5f) else sp(15f)
             cmd == GodanCommand.SYMBOL_LAYER -> sp(15.5f)
             spec.role == GodanKeyRole.MODIFIER -> sp(14f)
             else -> (minDim * scale).coerceIn(sp(14f), maxSp)

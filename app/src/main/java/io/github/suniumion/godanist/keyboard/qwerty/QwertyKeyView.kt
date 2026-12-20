@@ -108,6 +108,7 @@ internal class QwertyKeyView(
         val displayText = when {
             spec.isSpace -> when {
                 state.mode == QwertyMode.ROMAJI_JAPANESE && state.hasComposingText -> "変換"
+                state.hasReconvertSelection -> "再変換"
                 state.mode == QwertyMode.ROMAJI_JAPANESE -> "日本語"
                 else -> "English"
             }

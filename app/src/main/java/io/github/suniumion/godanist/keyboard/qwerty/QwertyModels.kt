@@ -51,6 +51,7 @@ internal class QwertyRenderState(
     var customTypeface: Typeface? = null,
     var showKeyBorders: Boolean = true,
     var hasComposingText: Boolean = false,
+    var hasReconvertSelection: Boolean = false,
     var enterAction: EnterAction = EnterAction.NEWLINE,
     var punctuationCommaText: String = "、",
     var punctuationPeriodText: String = "。",

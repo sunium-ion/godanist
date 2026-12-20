@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
@@ -149,6 +150,8 @@ class GodanistImeService : InputMethodService(),
                     textEditingView.selectionActive = selectionController.isSelecting
                 }
             }
+            override fun canReconvertCurrentSelection(): Boolean =
+                this@GodanistImeService.canReconvertCurrentSelection()
             override fun performReconvert() = this@GodanistImeService.performReconvert()
         },
     )
@@ -166,6 +169,11 @@ class GodanistImeService : InputMethodService(),
     override fun onCreate() {
         super.onCreate()
         prefs = PreferencesRepository(this)
+        val initialLocale = (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.currentInputMethodSubtype?.locale.orEmpty()
+        if (initialLocale.isNotEmpty()) {
+            layerController.isJapaneseMode = !initialLocale.startsWith("en", ignoreCase = true)
+        }
         feedbackController = ImeFeedbackController(this, prefs)
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
         OtpNotificationStore.addListener(otpStoreListener)
@@ -224,6 +232,11 @@ class GodanistImeService : InputMethodService(),
                 finishAndResetComposition()
                 resetTransientInputState()
                 editorSync.handleUpdateSelection(offset, offset, -1, -1)
+            }
+            onSelectionChanged = { selStart, selEnd ->
+                if (clipboardEditController.isInputRouted && !editorSync.hasPreeditInEditor) {
+                    updateSpaceReconvertState(selStart, selEnd)
+                }
             }
         }
         rootContainer.addView(
@@ -360,7 +373,10 @@ class GodanistImeService : InputMethodService(),
         onOpenTextEditing = {
             performKeyFeedback()
             finishAndResetComposition()
-            resetSelectionState()
+            selectionController.syncFromExistingSelection(activeInputConnection())
+            if (::textEditingView.isInitialized) {
+                textEditingView.selectionActive = selectionController.isSelecting
+            }
             if (layerController.openTextEditing()) {
                 updateActiveLayerViews()
             }
@@ -535,22 +551,16 @@ class GodanistImeService : InputMethodService(),
         }
         mozc.onSnapshot = ::applyMozcSnapshot
         editorSync.onStartInput(info)
-        resetTransientInputState()
+        if (restarting) {
+            predictionCoordinator.resetChain()
+        } else {
+            resetTransientInputState()
+        }
 
         syncIncognitoState(info)
         mozc.resetContext()
-        if (::candidateBar.isInitialized) {
-            candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
-            if (inlineAutofill.pendingViews.isNotEmpty()) {
-                candidateBar.setInlineSuggestions(inlineAutofill.pendingViews)
-            }
-        }
 
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-        val subtypeLocale = imm?.currentInputMethodSubtype?.locale.orEmpty()
-        layerController.isJapaneseMode = !subtypeLocale.startsWith("en", ignoreCase = true)
         applyEnterActionToKeyboards(EnterAction.fromEditorInfo(info))
-        selectionController.reset()
         clipboardStore.syncFromSystemClipboard()
         refreshClipboardInlineSuggestions()
 
@@ -562,10 +572,27 @@ class GodanistImeService : InputMethodService(),
             if (::godanView.isInitialized) {
                 updateActiveLayerViews()
             }
+        } else if (restarting && layerController.isOverlayLayer()) {
+            val (table, mode) = layerController.mozcModeForLanguage(prefs)
+            mozc.setInputMode(table, mode)
+            if (::godanView.isInitialized) {
+                updateActiveLayerViews()
+            }
         } else {
             syncLayerWithLanguageMode()
         }
         applyAllPreferences()
+        if (::candidateBar.isInitialized) {
+            if (isEnglishTextLayer()) {
+                updateEnglishPredictions()
+            } else {
+                candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+            }
+            if (inlineAutofill.pendingViews.isNotEmpty()) {
+                candidateBar.setInlineSuggestions(inlineAutofill.pendingViews)
+            }
+        }
+        updateSpaceReconvertState(info?.initialSelStart, info?.initialSelEnd)
     }
 
     override fun onWindowShown() {
@@ -608,6 +635,7 @@ class GodanistImeService : InputMethodService(),
         mozc.syncData()
         editorSync.clearComposingFlag()
         setKeyboardsComposing(false)
+        setKeyboardsReconvertSelection(false)
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(emptyList())
             if (finishingInput) {
@@ -662,22 +690,24 @@ class GodanistImeService : InputMethodService(),
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         if (clipboardEditController.isInputRouted) return
-        when (editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
+        val action = editorSync.handleUpdateSelection(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateSpaceReconvertState(newSelStart, newSelEnd)
+        when (action) {
             ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT -> return
             ImeEditorSync.SelectionAction.RESET_ACTIVE_COMPOSITION -> {
-                resetTransientInputState()
+                predictionCoordinator.resetChain()
                 activeInputConnection()?.finishComposingText()
                 mozc.revertAndReset()
                 setKeyboardsComposing(false)
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.CLEAR_SELECTION_NON_EMPTY -> {
-                resetTransientInputState()
+                predictionCoordinator.resetChain()
                 mozc.resetContext()
                 if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
             }
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
-                resetTransientInputState()
+                predictionCoordinator.resetChain()
                 if (layerController.activeLayer != ActiveLayer.NUMBER && layerController.isJapaneseMode && !isEffectiveIncognito()) {
                     val preceding = currentPrecedingText()
                     if (preceding.isNotEmpty()) {
@@ -761,6 +791,9 @@ class GodanistImeService : InputMethodService(),
         }
         editorSync.applyMozcSnapshot(activeInputConnection(), snapshot)
         setKeyboardsComposing(snapshot.hasPreedit)
+        if (snapshot.hasPreedit || !snapshot.committedText.isNullOrEmpty()) {
+            setKeyboardsReconvertSelection(false)
+        }
 
         if (::candidateBar.isInitialized) {
             val canPredictNwp = layerController.isJapaneseMode &&
@@ -815,6 +848,7 @@ class GodanistImeService : InputMethodService(),
         }
         ImeEditorController.commitTextBatch(ic, text, editorSync)
         setKeyboardsComposing(false)
+        setKeyboardsReconvertSelection(false)
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
     }
 
@@ -822,6 +856,7 @@ class GodanistImeService : InputMethodService(),
         val ic = activeInputConnection() ?: return
         resetTransientInputState()
         mozc.resetContext()
+        setKeyboardsReconvertSelection(false)
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         ImeEditorController.performBackspace(ic, editorSync)
         if (isEnglishTextLayer()) {
@@ -833,6 +868,7 @@ class GodanistImeService : InputMethodService(),
         val ic = activeInputConnection() ?: return
         resetTransientInputState()
         mozc.resetContext()
+        setKeyboardsReconvertSelection(false)
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
         ImeEditorController.performEnter(ic, activeEditorInfo(), ::dispatchActiveKeyEvent)
     }
@@ -922,9 +958,46 @@ class GodanistImeService : InputMethodService(),
         if (::qwertyView.isInitialized) qwertyView.hasComposingText = composing
     }
 
+    private fun setKeyboardsReconvertSelection(active: Boolean) {
+        if (::godanView.isInitialized) godanView.hasReconvertSelection = active
+        if (::flickView.isInitialized) flickView.hasReconvertSelection = active
+        if (::qwertyView.isInitialized) qwertyView.hasReconvertSelection = active
+    }
+
+    private fun canReconvertCurrentSelection(): Boolean {
+        val ic = activeInputConnection() ?: return false
+        return ImeEditorController.isShortReconvertibleSelection(
+            selectedText = ic.getSelectedText(0),
+            hasPreedit = editorSync.hasPreeditInEditor,
+            isJapaneseMode = layerController.isJapaneseMode,
+        )
+    }
+
+    private fun updateSpaceReconvertState(selStart: Int? = null, selEnd: Int? = null) {
+        if (editorSync.hasPreeditInEditor) {
+            setKeyboardsReconvertSelection(false)
+            return
+        }
+        if (selStart != null && selEnd != null) {
+            if (selStart == selEnd || selStart < 0 || selEnd < 0) {
+                setKeyboardsReconvertSelection(false)
+                return
+            }
+            if (kotlin.math.abs(selEnd - selStart) > ImeEditorController.MAX_SPACE_RECONVERT_UTF16_UNITS) {
+                setKeyboardsReconvertSelection(false)
+                return
+            }
+        }
+        setKeyboardsReconvertSelection(canReconvertCurrentSelection())
+    }
+
     private fun performReconvert() {
         val ic = activeInputConnection() ?: return
         finishAndResetComposition()
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+        if (extracted != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+            editorSync.syncSelection(extracted.selectionStart, extracted.selectionEnd)
+        }
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
         val target: String
         val hadSelection: Boolean
@@ -936,17 +1009,20 @@ class GodanistImeService : InputMethodService(),
             target = extractTrailingReconvertClause(before)
             hadSelection = false
         }
-        if (target.isBlank()) return
+        if (!ImeEditorController.isReconvertibleTarget(target)) return
 
-        if (hadSelection) {
-            ic.commitText("", 1)
-        } else {
-            ic.deleteSurroundingText(target.length, 0)
-        }
         resetTransientInputState()
         layerController.isJapaneseMode = true
-        syncLayerWithLanguageMode()
-        mozc.reconvert(target)
+        val (table, _) = layerController.syncWithLanguageMode(prefs)
+        if (::godanView.isInitialized) {
+            updateActiveLayerViews()
+        }
+        mozc.reconvert(
+            text = target,
+            table = table,
+            replaceSelection = hadSelection,
+            deletePrecedingLength = if (hadSelection) 0 else target.length,
+        )
     }
 
     private fun extractTrailingReconvertClause(before: String): String {
@@ -975,6 +1051,7 @@ class GodanistImeService : InputMethodService(),
         finishAndResetComposition()
         layerController.isJapaneseMode = !layerController.isJapaneseMode
         syncLayerWithLanguageMode()
+        updateSpaceReconvertState()
     }
 
     private fun resetSelectionState() {
@@ -1017,6 +1094,7 @@ class GodanistImeService : InputMethodService(),
         if (::candidateBar.isInitialized && ::keyboardContainer.isInitialized) {
             updateHeightsForExpansion(candidateBar.isExpanded)
         }
+        updateSpaceReconvertState()
     }
 
     private fun buildAppearanceTargets(): ImeAppearanceTargets? {

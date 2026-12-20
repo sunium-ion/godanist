@@ -61,6 +61,15 @@ class QwertyKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var hasReconvertSelection: Boolean
+        get() = renderState.hasReconvertSelection
+        set(value) {
+            if (renderState.hasReconvertSelection != value) {
+                renderState.hasReconvertSelection = value
+                invalidateKeys()
+            }
+        }
+
     var enterAction: EnterAction
         get() = renderState.enterAction
         set(value) {

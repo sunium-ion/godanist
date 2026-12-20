@@ -134,10 +134,36 @@ class MozcSessionManager internal constructor(
         }
     }
 
-    fun reconvert(text: String) {
+    fun reconvert(
+        text: String,
+        table: SpecialRomanjiTable = currentTable,
+        replaceSelection: Boolean = false,
+        deletePrecedingLength: Int = 0,
+    ) {
         if (text.isEmpty()) return
-        dispatch { reconvertLocked(text) }
+        val expectedGen = sessionGeneration.incrementAndGet()
+        executor.execute {
+            if (sessionGeneration.get() != expectedGen) return@execute
+            val snapshot = runCatching {
+                reconvertLocked(text, table, replaceSelection, deletePrecedingLength)
+            }.onFailure {
+                Log.w(TAG, "Mozc reconvert failed", it)
+            }.getOrNull() ?: return@execute
+            mainHandler.post {
+                if (sessionGeneration.get() == expectedGen) {
+                    onSnapshot?.invoke(snapshot)
+                }
+            }
+        }
     }
+
+    fun reconvertSync(
+        text: String,
+        table: SpecialRomanjiTable = currentTable,
+        replaceSelection: Boolean = false,
+        deletePrecedingLength: Int = 0,
+    ): MozcUiSnapshot =
+        executor.submit(Callable { reconvertLocked(text, table, replaceSelection, deletePrecedingLength) }).get()
 
     fun sendGodanCode(code: String, precedingText: String = "") {
         dispatch { sendGodanCodeLocked(code, precedingText) }
@@ -562,11 +588,27 @@ class MozcSessionManager internal constructor(
         return toSnapshot(out, isNwpRequest = true)
     }
 
-    private fun reconvertLocked(text: String): MozcUiSnapshot {
+    private fun reconvertLocked(
+        text: String,
+        table: SpecialRomanjiTable,
+        replaceSelection: Boolean,
+        deletePrecedingLength: Int,
+    ): MozcUiSnapshot {
         ensureSessionLocked()
-        if (currentCompositionMode != CompositionMode.HIRAGANA) {
-            setInputModeLocked(currentTable, CompositionMode.HIRAGANA)
-        }
+        setInputModeLocked(table, CompositionMode.HIRAGANA)
+        lastPendingTailAscii = ""
+        lastSegmentCount = 0
+        lastHighlightedSegmentIndex = -1
+        lastFocusedCandidateId = -1
+        evalRawLocked(
+            Input.newBuilder()
+                .setType(Input.CommandType.SEND_COMMAND)
+                .setId(sessionId)
+                .setCommand(
+                    SessionCommand.newBuilder()
+                        .setType(SessionCommand.CommandType.RESET_CONTEXT),
+                ),
+        )
         val out = evalRawLocked(
             Input.newBuilder()
                 .setType(Input.CommandType.SEND_COMMAND)
@@ -577,8 +619,25 @@ class MozcSessionManager internal constructor(
                         .setText(text),
                 ),
         )
-        val fallbackLiteral = if (!out.hasPreedit() && !out.hasResult()) text else null
-        return toSnapshot(out, unconsumedLiteralText = fallbackLiteral)
+        val succeeded = (out.hasPreedit() && out.preedit.segmentCount > 0) ||
+            (out.hasResult() && out.result.value.isNotEmpty())
+        if (!succeeded) {
+            return toSnapshot(
+                out,
+                deletePrecedingOverride = 0,
+                replaceSelection = false,
+                unconsumedLiteralText = null,
+            )
+        }
+        return toSnapshot(
+            out,
+            deletePrecedingOverride = if (!replaceSelection && deletePrecedingLength > 0) {
+                deletePrecedingLength
+            } else {
+                null
+            },
+            replaceSelection = replaceSelection,
+        )
     }
 
     private fun sendUndoLocked(): MozcUiSnapshot {
@@ -619,6 +678,8 @@ class MozcSessionManager internal constructor(
     private fun toSnapshot(
         output: Output,
         committedOverride: String? = null,
+        deletePrecedingOverride: Int? = null,
+        replaceSelection: Boolean = false,
         unconsumedFallbackAction: MozcUiSnapshot.FallbackAction? = null,
         isNwpRequest: Boolean = false,
         unconsumedLiteralText: String? = null,
@@ -627,6 +688,8 @@ class MozcSessionManager internal constructor(
             output = output,
             highlightColor = highlightColor,
             committedOverride = committedOverride,
+            deletePrecedingOverride = deletePrecedingOverride,
+            replaceSelection = replaceSelection,
             unconsumedFallbackAction = unconsumedFallbackAction,
             isNwpRequest = isNwpRequest,
             unconsumedLiteralText = unconsumedLiteralText,

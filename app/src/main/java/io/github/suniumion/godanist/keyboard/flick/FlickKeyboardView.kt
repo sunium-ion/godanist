@@ -65,6 +65,15 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var hasReconvertSelection: Boolean
+        get() = renderState.hasReconvertSelection
+        set(value) {
+            if (renderState.hasReconvertSelection != value) {
+                renderState.hasReconvertSelection = value
+                invalidateKeys()
+            }
+        }
+
     override var showKeyBorders: Boolean
         get() = renderState.showKeyBorders
         set(value) {

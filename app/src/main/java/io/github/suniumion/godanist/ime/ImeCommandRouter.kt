@@ -42,6 +42,7 @@ internal interface ImeCommandHost {
     fun clearCandidates()
     fun cycleFlickShift()
     fun syncTextEditingSelectionActive()
+    fun canReconvertCurrentSelection(): Boolean
     fun performReconvert()
 }
 
@@ -102,11 +103,12 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
             FlickCommand.SYMBOL_LAYER -> openSymbolLayer()
             FlickCommand.MODE_SWITCH -> host.toggleLanguageMode()
             FlickCommand.SPACE -> {
+                val wasReconvert = !host.editorSync.hasPreeditInEditor && host.canReconvertCurrentSelection()
                 dispatchSpace(
                     routeToMozcWhenComposing = isJpFlick,
                     recordEnglishWord = layer == ActiveLayer.FLICK_EN,
                 )
-                if (!host.editorSync.hasPreeditInEditor && layer == ActiveLayer.FLICK_EN) {
+                if (!wasReconvert && !host.editorSync.hasPreeditInEditor && layer == ActiveLayer.FLICK_EN) {
                     host.clearCandidates()
                 }
             }
@@ -213,6 +215,8 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
     private fun dispatchSpace(routeToMozcWhenComposing: Boolean, recordEnglishWord: Boolean = false) {
         if (routeToMozcWhenComposing && host.editorSync.hasPreeditInEditor) {
             host.mozc.sendSpecialKey(SpecialKey.SPACE, MozcUiSnapshot.FallbackAction.SPACE)
+        } else if (host.canReconvertCurrentSelection()) {
+            host.performReconvert()
         } else {
             if (recordEnglishWord) {
                 host.recordCompletedEnglishWordIfAllowed()

@@ -1,9 +1,67 @@
 package io.github.suniumion.godanist.ime
 
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.inputmethod.CompletionInfo
+import android.view.inputmethod.CorrectionInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImeTextSelectionControllerTest {
+
+    private class FakeInputConnection(
+        initialText: String,
+        var selStart: Int,
+        var selEnd: Int,
+    ) : InputConnection {
+        private var text: String = initialText
+
+        override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText =
+            ExtractedText().apply {
+                this.text = this@FakeInputConnection.text
+                selectionStart = selStart
+                selectionEnd = selEnd
+            }
+
+        override fun getSelectedText(flags: Int): CharSequence? =
+            if (selStart == selEnd) null else text.substring(minOf(selStart, selEnd), maxOf(selStart, selEnd))
+
+        override fun setSelection(start: Int, end: Int): Boolean {
+            selStart = start.coerceIn(0, text.length)
+            selEnd = end.coerceIn(0, text.length)
+            return true
+        }
+
+        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = ""
+        override fun getCursorCapsMode(reqModes: Int): Int = 0
+        override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean = false
+        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean = false
+        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean = false
+        override fun setComposingRegion(start: Int, end: Int): Boolean = false
+        override fun finishComposingText(): Boolean = false
+        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean = false
+        override fun commitCompletion(text: CompletionInfo?): Boolean = false
+        override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = false
+        override fun performEditorAction(editorAction: Int): Boolean = false
+        override fun performContextMenuAction(id: Int): Boolean = false
+        override fun beginBatchEdit(): Boolean = true
+        override fun endBatchEdit(): Boolean = true
+        override fun sendKeyEvent(event: KeyEvent?): Boolean = false
+        override fun clearMetaKeyStates(states: Int): Boolean = false
+        override fun reportFullscreenMode(enabled: Boolean): Boolean = false
+        override fun performPrivateCommand(action: String?, data: Bundle?): Boolean = false
+        override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean = false
+        override fun getHandler() = null
+        override fun closeConnection() {}
+        override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean = false
+    }
 
     @Test
     fun stepGraphemeRespectsSurrogatePairsAndBoundaries() {
@@ -64,5 +122,48 @@ class ImeTextSelectionControllerTest {
                 cachedFocus = 2,
             ),
         )
+    }
+
+    @Test
+    fun selectionPersistsAcrossRepeatedCursorMovesAndDirectionReversal() {
+        val ic = FakeInputConnection("あいうえお", selStart = 2, selEnd = 2)
+        val sc = ImeTextSelectionController()
+
+        assertTrue(sc.toggleSelection(ic))
+        assertTrue(sc.isSelecting)
+
+        sc.moveHorizontal(ic, -1) {}
+        assertEquals(1 to 2, ic.selStart to ic.selEnd)
+        assertTrue(sc.isSelecting)
+
+        sc.moveHorizontal(ic, -1) {}
+        assertEquals(0 to 2, ic.selStart to ic.selEnd)
+        assertTrue(sc.isSelecting)
+
+        // Reverse direction past anchor (2) -> selection flips to (2, 3)
+        sc.moveHorizontal(ic, +1) {}
+        assertEquals(1 to 2, ic.selStart to ic.selEnd)
+        sc.moveHorizontal(ic, +1) {}
+        assertEquals(2 to 2, ic.selStart to ic.selEnd)
+        sc.moveHorizontal(ic, +1) {}
+        assertEquals(2 to 3, ic.selStart to ic.selEnd)
+        assertTrue(sc.isSelecting)
+    }
+
+    @Test
+    fun syncFromExistingSelectionDetectsActiveRangeAndExtendsWithoutCollapsing() {
+        val selectedIc = FakeInputConnection("東京都渋谷区", selStart = 0, selEnd = 3)
+        val sc = ImeTextSelectionController()
+
+        assertTrue(sc.syncFromExistingSelection(selectedIc))
+        assertTrue(sc.isSelecting)
+
+        sc.moveHorizontal(selectedIc, +1) {}
+        assertEquals(0 to 4, selectedIc.selStart to selectedIc.selEnd)
+        assertTrue(sc.isSelecting)
+
+        val caretIc = FakeInputConnection("東京都渋谷区", selStart = 2, selEnd = 2)
+        assertFalse(sc.syncFromExistingSelection(caretIc))
+        assertFalse(sc.isSelecting)
     }
 }

@@ -22,6 +22,7 @@ data class MozcUiSnapshot(
     val focusedCandidateIndex: Int,
     val isZeroQuery: Boolean,
     val isNwpContext: Boolean = false,
+    val replaceSelection: Boolean = false,
     val unconsumedFallbackAction: FallbackAction? = null,
     val unconsumedLiteralText: String? = null,
 ) {

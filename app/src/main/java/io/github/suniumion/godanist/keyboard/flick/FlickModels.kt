@@ -71,6 +71,7 @@ internal class FlickRenderState(
     var showFlickGuide: Boolean = true,
     var useHalfWidthSpace: Boolean = false,
     var hasComposingText: Boolean = false,
+    var hasReconvertSelection: Boolean = false,
     var enterAction: EnterAction = EnterAction.NEWLINE,
     var punctuationCommaText: String = "、",
     var punctuationPeriodText: String = "。",

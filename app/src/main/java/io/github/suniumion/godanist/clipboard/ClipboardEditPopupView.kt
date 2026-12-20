@@ -32,6 +32,11 @@ class ClipboardEditPopupView(context: Context) : FrameLayout(context) {
             field = value
             editText.onUserCursorMoved = value
         }
+    var onSelectionChanged: (selStart: Int, selEnd: Int) -> Unit = { _, _ -> }
+        set(value) {
+            field = value
+            editText.onSelectionChangedListener = value
+        }
     var onKeyTouchFeedback: () -> Unit = {}
 
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.light

@@ -129,12 +129,17 @@ internal class FlickKeyView(
                 )
             }
             FlickCommand.SPACE -> {
-                if (state.mode == FlickKeyboardMode.JAPANESE && state.hasComposingText) {
+                val spaceLabel = when {
+                    state.mode == FlickKeyboardMode.JAPANESE && state.hasComposingText -> "変換"
+                    state.hasReconvertSelection -> "再変換"
+                    else -> null
+                }
+                if (spaceLabel != null) {
                     centerPaint.typeface = state.customTypeface ?: Typeface.SANS_SERIF
-                    centerPaint.textSize = sp(15f)
+                    centerPaint.textSize = if (spaceLabel.length >= 3) sp(13.5f) else sp(15f)
                     centerPaint.color = ink
                     val fm = centerPaint.fontMetrics
-                    canvas.drawText("変換", cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
+                    canvas.drawText(spaceLabel, cx, cy - (fm.ascent + fm.descent) * 0.5f, centerPaint)
                 } else {
                     KeyboardKeyIcons.drawSpaceBar(
                         canvas, cx, cy, KeyboardKeyIcons.spaceBarRadius(rect, density),

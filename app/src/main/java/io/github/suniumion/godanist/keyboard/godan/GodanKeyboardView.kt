@@ -31,6 +31,14 @@ class GodanKeyboardView @JvmOverloads constructor(
             }
         }
 
+    var hasReconvertSelection: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                keyViews.forEach { it.hasReconvertSelection = value }
+            }
+        }
+
     var layoutStyle: GodanLayoutStyle = GodanLayoutStyle.PLUS
         set(value) {
             if (field != value) {

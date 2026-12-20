@@ -9,6 +9,45 @@ import java.text.BreakIterator
 
 internal object ImeEditorController {
 
+    const val MAX_SPACE_RECONVERT_CODE_POINTS = 20
+    const val MAX_SPACE_RECONVERT_UTF16_UNITS = 40
+
+    fun isReconvertibleTarget(text: String): Boolean =
+        text.isNotBlank() &&
+            text.none { it == '\n' || it == '\r' || it == '\t' || Character.isISOControl(it.code) }
+
+    fun containsJapaneseScript(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val isJp = cp in 0x3040..0x309F || // Hiragana
+                cp in 0x30A0..0x30FF || // Katakana
+                cp in 0x31F0..0x31FF || // Katakana Phonetic Extensions
+                cp in 0xFF66..0xFF9F || // Halfwidth Katakana
+                cp in 0x3400..0x4DBF || // CJK Unified Ideographs Extension A
+                cp in 0x4E00..0x9FFF || // CJK Unified Ideographs
+                cp in 0xF900..0xFAFF || // CJK Compatibility Ideographs
+                cp in 0x3005..0x3007 || // Ideographic iteration / closing marks (々 〆 〇)
+                cp == 0x30FC // Prolonged sound mark (ー)
+            if (isJp) return true
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    fun isShortReconvertibleSelection(
+        selectedText: CharSequence?,
+        hasPreedit: Boolean,
+        isJapaneseMode: Boolean,
+    ): Boolean {
+        if (hasPreedit || selectedText == null) return false
+        val text = selectedText.toString()
+        if (!isReconvertibleTarget(text)) return false
+        val cpCount = text.codePointCount(0, text.length)
+        if (cpCount !in 1..MAX_SPACE_RECONVERT_CODE_POINTS) return false
+        return if (isJapaneseMode) true else containsJapaneseScript(text)
+    }
+
     fun isIncognitoEditor(info: EditorInfo?, isTemporaryIncognito: Boolean): Boolean {
         if (isTemporaryIncognito) return true
         if (info == null) return false
