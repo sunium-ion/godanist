@@ -151,4 +151,41 @@ class ImeEditorControllerTest {
         assertTrue(ImeEditorController.isShortReconvertibleSelection("漢字", hasPreedit = false, isJapaneseMode = false))
         assertTrue(ImeEditorController.isShortReconvertibleSelection("abcカタカナ", hasPreedit = false, isJapaneseMode = false))
     }
+
+    @Test
+    fun canMoveCursorVerticallySupportsMultiLineFlagsLongMessageWebAndNewlines() {
+        val singleLine = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        val multiLine = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val imeMultiLine = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+        }
+        val longMessage = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE
+        }
+        val webTextarea = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+            imeOptions = EditorInfo.IME_ACTION_NONE
+        }
+        val webSearchBox = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        val numberField = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+
+        assertFalse(ImeEditorController.canMoveCursorVertically(singleLine, hasNewline = false))
+        assertTrue(ImeEditorController.canMoveCursorVertically(singleLine, hasNewline = true))
+        assertTrue(ImeEditorController.canMoveCursorVertically(multiLine, hasNewline = false))
+        assertTrue(ImeEditorController.canMoveCursorVertically(imeMultiLine, hasNewline = false))
+        assertTrue(ImeEditorController.canMoveCursorVertically(longMessage, hasNewline = false))
+        assertTrue(ImeEditorController.canMoveCursorVertically(webTextarea, hasNewline = false))
+        assertFalse(ImeEditorController.canMoveCursorVertically(webSearchBox, hasNewline = false))
+        assertFalse(ImeEditorController.canMoveCursorVertically(numberField, hasNewline = false))
+    }
 }

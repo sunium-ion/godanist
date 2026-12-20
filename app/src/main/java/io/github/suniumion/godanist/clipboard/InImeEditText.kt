@@ -109,22 +109,14 @@ internal class InImeEditText(context: Context) : EditText(context) {
         invalidate()
     }
 
-    fun moveCursorVerticalByLine(deltaLine: Int) {
+    fun moveCursorVerticalByLine(deltaLine: Int, extendSelection: Boolean = false) {
         val lyt = layout ?: return
         val editable = editableText ?: return
-        val len = editable.length
-        val pos = Selection.getSelectionEnd(editable).coerceIn(0, len)
-        val curLine = lyt.getLineForOffset(pos)
-        val targetLine = curLine + deltaLine
-        val nextPos = when {
-            targetLine < 0 -> 0
-            targetLine >= lyt.lineCount -> len
-            else -> {
-                val horiz = lyt.getPrimaryHorizontal(pos)
-                lyt.getOffsetForHorizontal(targetLine, horiz).coerceIn(0, len)
-            }
+        if (extendSelection) {
+            if (deltaLine < 0) Selection.extendUp(editable, lyt) else Selection.extendDown(editable, lyt)
+        } else {
+            if (deltaLine < 0) Selection.moveUp(editable, lyt) else Selection.moveDown(editable, lyt)
         }
-        Selection.setSelection(editable, nextPos)
         revealCaret()
     }
 

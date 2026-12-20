@@ -191,8 +191,8 @@ class ClipboardEditPopupView(context: Context) : FrameLayout(context) {
 
     fun currentText(): String = editText.text?.toString().orEmpty()
 
-    fun moveCursorVertical(deltaLine: Int) {
-        editText.moveCursorVerticalByLine(deltaLine)
+    fun moveCursorVertical(deltaLine: Int, extendSelection: Boolean = false) {
+        editText.moveCursorVerticalByLine(deltaLine, extendSelection)
     }
 
     fun setPalette(palette: GboardDefaultPalette.Palette) {

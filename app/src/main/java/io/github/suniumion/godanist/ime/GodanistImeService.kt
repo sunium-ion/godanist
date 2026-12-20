@@ -132,7 +132,10 @@ class GodanistImeService : InputMethodService(),
             override fun performEditorEnter() = this@GodanistImeService.performEditorEnter()
             override fun moveEditorCursor(delta: Int) = this@GodanistImeService.moveEditorCursor(delta)
             override fun moveEditorCursorVertical(deltaY: Int) = this@GodanistImeService.moveEditorCursorVertical(deltaY)
+            override fun moveRoutedClipboardVertical(deltaY: Int, extendSelection: Boolean): Boolean =
+                this@GodanistImeService.moveRoutedClipboardVertical(deltaY, extendSelection)
             override fun finishAndResetComposition() = this@GodanistImeService.finishAndResetComposition()
+            override fun resetSelectionState() = this@GodanistImeService.resetSelectionState()
             override fun syncLayerWithLanguageMode() = this@GodanistImeService.syncLayerWithLanguageMode()
             override fun updateActiveLayerViews() = this@GodanistImeService.updateActiveLayerViews()
             override fun toggleLanguageMode() = this@GodanistImeService.toggleLanguageMode()
@@ -362,6 +365,7 @@ class GodanistImeService : InputMethodService(),
                 closeClipboardEditor(save = false, returnToClipboard = true)
             } else {
                 finishAndResetComposition()
+                resetSelectionState()
                 clipboardStore.syncFromSystemClipboard()
                 if (layerController.openClipboard()) {
                     updateActiveLayerViews()
@@ -879,8 +883,14 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun moveEditorCursorVertical(deltaY: Int) {
+        if (moveRoutedClipboardVertical(deltaY, extendSelection = false)) return
         val ic = activeInputConnection() ?: return
         ImeEditorController.moveCursorVertical(ic, activeEditorInfo(), deltaY, ::dispatchActiveKeyEvent)
+    }
+
+    private fun moveRoutedClipboardVertical(deltaY: Int, extendSelection: Boolean): Boolean {
+        val popup = if (::clipboardEditPopup.isInitialized) clipboardEditPopup else null
+        return clipboardEditController.moveVerticalIfRouted(popup, deltaY, extendSelection)
     }
 
     private fun finishAndResetComposition() {

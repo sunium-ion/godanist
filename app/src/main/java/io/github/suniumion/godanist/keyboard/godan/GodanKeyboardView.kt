@@ -452,13 +452,27 @@ class GodanKeyboardView @JvmOverloads constructor(
             onStepFeedback()
             if (!cursorRepeatStarted) {
                 updatePopupForActiveKey()
+                if (isCursorKey(key.spec)) {
+                    mainHandler.removeCallbacks(cursorRepeatRunnable)
+                    mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
+                }
             }
+        } else if (isCursorKey(key.spec) &&
+            !cursorRepeatStarted &&
+            resolvedDirection == GodanDirection.CENTER &&
+            abs(dy) >= dp(7f) &&
+            abs(dy) > abs(dx)
+        ) {
+            mainHandler.removeCallbacks(cursorRepeatRunnable)
+            mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
         }
     }
 
     private fun resolveDirection(spec: GodanKeySpec, dx: Float, dy: Float): GodanDirection {
         val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
-        val threshold = dp(26f) * scale
+        val isCursor = isCursorKey(spec)
+        val baseDp = if (isCursor) 17f else 26f
+        val threshold = dp(baseDp) * scale
         if (hypot(dx, dy) < threshold) {
             return GodanDirection.CENTER
         }
@@ -469,7 +483,13 @@ class GodanKeyboardView @JvmOverloads constructor(
             return modifierActive && spec.slotFor(dir) != null
         }
 
-        val primary = if (abs(dx) >= abs(dy)) {
+        val primary = if (isCursor) {
+            if (abs(dy) >= abs(dx) * 0.85f) {
+                if (dy < 0f) GodanDirection.UP else GodanDirection.DOWN
+            } else {
+                if (dx < 0f) GodanDirection.LEFT else GodanDirection.RIGHT
+            }
+        } else if (abs(dx) >= abs(dy)) {
             if (dx < 0f) GodanDirection.LEFT else GodanDirection.RIGHT
         } else {
             if (dy < 0f) GodanDirection.UP else GodanDirection.DOWN

@@ -32,7 +32,9 @@ internal interface ImeCommandHost {
     fun performEditorEnter()
     fun moveEditorCursor(delta: Int)
     fun moveEditorCursorVertical(deltaY: Int)
+    fun moveRoutedClipboardVertical(deltaY: Int, extendSelection: Boolean): Boolean
     fun finishAndResetComposition()
+    fun resetSelectionState()
     fun syncLayerWithLanguageMode()
     fun updateActiveLayerViews()
     fun toggleLanguageMode()
@@ -149,8 +151,20 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
         when (cmd) {
             TextEditingCommand.CURSOR_LEFT -> sc.moveHorizontal(ic, -1, host::dispatchActiveKeyEvent)
             TextEditingCommand.CURSOR_RIGHT -> sc.moveHorizontal(ic, +1, host::dispatchActiveKeyEvent)
-            TextEditingCommand.CURSOR_UP -> sc.moveVertical(ic, host.activeEditorInfo(), -1, host::dispatchActiveKeyEvent)
-            TextEditingCommand.CURSOR_DOWN -> sc.moveVertical(ic, host.activeEditorInfo(), +1, host::dispatchActiveKeyEvent)
+            TextEditingCommand.CURSOR_UP -> sc.moveVertical(
+                ic,
+                host.activeEditorInfo(),
+                -1,
+                host::dispatchActiveKeyEvent,
+                host::moveRoutedClipboardVertical,
+            )
+            TextEditingCommand.CURSOR_DOWN -> sc.moveVertical(
+                ic,
+                host.activeEditorInfo(),
+                +1,
+                host::dispatchActiveKeyEvent,
+                host::moveRoutedClipboardVertical,
+            )
             TextEditingCommand.LINE_START -> sc.moveToBoundary(ic, toEnd = false)
             TextEditingCommand.LINE_END -> sc.moveToBoundary(ic, toEnd = true)
             TextEditingCommand.TOGGLE_SELECT -> sc.toggleSelection(ic)
@@ -192,6 +206,7 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
 
     private fun openSymbolLayer() {
         host.finishAndResetComposition()
+        host.resetSelectionState()
         host.layerController.openSymbols()
         host.updateActiveLayerViews()
     }

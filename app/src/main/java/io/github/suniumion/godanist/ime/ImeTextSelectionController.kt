@@ -3,8 +3,6 @@ package io.github.suniumion.godanist.ime
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.SystemClock
-import android.text.InputType
 import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -108,22 +106,46 @@ internal class ImeTextSelectionController {
             val nextFocus = stepGrapheme(text.toString(), focus, delta)
             anchorIndex = anchor
             focusIndex = nextFocus
-            ic.setSelection(minOf(anchor, nextFocus), maxOf(anchor, nextFocus))
+            ic.setSelection(anchor, nextFocus)
             return
         }
 
+        val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
         if (delta < 0) {
-            if (!ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) {
-                sendShiftedKeyEvent(ic, KeyEvent.KEYCODE_DPAD_LEFT)
+            if (hasSelection || !ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) {
+                ImeEditorController.sendSoftKeyEvent(ic, KeyEvent.KEYCODE_DPAD_LEFT, shift = true)
             }
         } else {
-            if (!ic.getTextAfterCursor(1, 0).isNullOrEmpty()) {
-                sendShiftedKeyEvent(ic, KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (hasSelection || !ic.getTextAfterCursor(1, 0).isNullOrEmpty()) {
+                ImeEditorController.sendSoftKeyEvent(ic, KeyEvent.KEYCODE_DPAD_RIGHT, shift = true)
             }
         }
     }
 
-    fun moveVertical(ic: InputConnection, info: EditorInfo?, deltaY: Int, sendKey: (Int) -> Unit) {
+    fun moveVertical(
+        ic: InputConnection,
+        info: EditorInfo?,
+        deltaY: Int,
+        sendKey: (Int) -> Unit,
+        inImeVerticalHandler: ((deltaY: Int, extendSelection: Boolean) -> Boolean)? = null,
+    ) {
+        if (deltaY == 0) return
+        if (inImeVerticalHandler?.invoke(deltaY, isSelecting) == true) {
+            if (isSelecting) {
+                val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+                val text = extracted?.text
+                if (extracted != null && text != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+                    anchorIndex = extracted.selectionStart.coerceIn(0, text.length)
+                    focusIndex = extracted.selectionEnd.coerceIn(0, text.length)
+                } else {
+                    focusIndex = null
+                }
+            } else {
+                anchorIndex = null
+                focusIndex = null
+            }
+            return
+        }
         if (!isSelecting) {
             anchorIndex = null
             focusIndex = null
@@ -131,42 +153,42 @@ internal class ImeTextSelectionController {
             return
         }
 
-        val isMultiLineFlag = info != null && (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         val text = extracted?.text
-        val hasNewline = text?.contains('\n') == true
-
-        if (!isMultiLineFlag && !hasNewline) {
+        val hasNewline = text != null && (text.contains('\n') || text.contains('\r'))
+        if (!ImeEditorController.canMoveCursorVertically(info, hasNewline)) {
             return
         }
 
-        if (extracted != null && text != null && extracted.selectionStart >= 0) {
-            if (hasNewline) {
-                val (anchor, focus) = resolveSelectionEndpoints(
-                    textLength = text.length,
-                    selStart = extracted.selectionStart,
-                    selEnd = extracted.selectionEnd,
-                    cachedAnchor = anchorIndex,
-                    cachedFocus = focusIndex,
-                )
-                val nextFocus = stepVerticalLine(text.toString(), focus, deltaY)
-                anchorIndex = anchor
-                focusIndex = nextFocus
-                ic.setSelection(minOf(anchor, nextFocus), maxOf(anchor, nextFocus))
-                return
+        if (extracted != null && text != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+            val (anchor, focus) = resolveSelectionEndpoints(
+                textLength = text.length,
+                selStart = extracted.selectionStart,
+                selEnd = extracted.selectionEnd,
+                cachedAnchor = anchorIndex,
+                cachedFocus = focusIndex,
+            )
+            if (deltaY < 0 && focus <= 0) return
+            if (deltaY > 0 && focus >= text.length) return
+
+            val rawStart = extracted.selectionStart.coerceIn(0, text.length)
+            val rawEnd = extracted.selectionEnd.coerceIn(0, text.length)
+            if (anchor != focus && (rawStart != anchor || rawEnd != focus)) {
+                ic.setSelection(anchor, focus)
             }
-            val selStart = extracted.selectionStart.coerceIn(0, text.length)
-            val selEnd = extracted.selectionEnd.coerceIn(0, text.length)
-            if (deltaY < 0 && minOf(selStart, selEnd) == 0) return
-            if (deltaY > 0 && maxOf(selStart, selEnd) >= text.length) return
+            anchorIndex = anchor
+            focusIndex = null
         } else {
-            if (deltaY < 0 && ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
-            if (deltaY > 0 && ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+            val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
+            if (!hasSelection) {
+                if (deltaY < 0 && ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
+                if (deltaY > 0 && ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+            }
+            focusIndex = null
         }
 
-        anchorIndex = null
-        focusIndex = null
-        sendShiftedKeyEvent(ic, if (deltaY < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+        val keyCode = if (deltaY < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+        ImeEditorController.sendSoftKeyEvent(ic, keyCode, shift = true)
     }
 
     fun moveToBoundary(ic: InputConnection, toEnd: Boolean) {
@@ -184,7 +206,7 @@ internal class ImeTextSelectionController {
                 val target = computeBoundaryTarget(text.toString(), focus, toEnd)
                 anchorIndex = anchor
                 focusIndex = target
-                ic.setSelection(minOf(anchor, target), maxOf(anchor, target))
+                ic.setSelection(anchor, target)
             } else {
                 val cur = if (toEnd) {
                     maxOf(extracted.selectionStart, extracted.selectionEnd).coerceIn(0, text.length)
@@ -200,13 +222,7 @@ internal class ImeTextSelectionController {
         }
 
         val keyCode = if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME
-        if (isSelecting) {
-            sendShiftedKeyEvent(ic, keyCode)
-        } else {
-            val now = SystemClock.uptimeMillis()
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        }
+        ImeEditorController.sendSoftKeyEvent(ic, keyCode, shift = isSelecting)
     }
 
     fun selectAll(ic: InputConnection) {
@@ -271,12 +287,6 @@ internal class ImeTextSelectionController {
         reset()
     }
 
-    private fun sendShiftedKeyEvent(ic: InputConnection, keyCode: Int) {
-        val now = SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, KeyEvent.META_SHIFT_ON))
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, KeyEvent.META_SHIFT_ON))
-    }
-
     companion object {
         private const val TAG = "ImeTextSelection"
 
@@ -297,6 +307,11 @@ internal class ImeTextSelectionController {
                 if (minOf(a, f) == minSel && maxOf(a, f) == maxSel) {
                     return a to f
                 }
+            }
+            if (cachedAnchor != null && cachedFocus == null) {
+                val a = cachedAnchor.coerceIn(0, textLength)
+                if (s == a) return a to e
+                if (e == a) return a to s
             }
             return s to e
         }
@@ -323,31 +338,8 @@ internal class ImeTextSelectionController {
                 if (p == lineStart) 0 else lineStart
             } else {
                 val nextNewline = text.indexOf('\n', startIndex = p)
-                val lineEnd = if (nextNewline >= 0) nextNewline else text.length
-                if (p == lineEnd) text.length else lineEnd
-            }
-        }
-
-        fun stepVerticalLine(text: String, pos: Int, deltaY: Int): Int {
-            val p = pos.coerceIn(0, text.length)
-            val prevNewline = if (p > 0) text.lastIndexOf('\n', startIndex = p - 1) else -1
-            val lineStart = if (prevNewline >= 0) prevNewline + 1 else 0
-            val col = p - lineStart
-
-            return if (deltaY < 0) {
-                if (prevNewline < 0) return 0
-                val prevPrevNewline = if (prevNewline > 0) text.lastIndexOf('\n', startIndex = prevNewline - 1) else -1
-                val targetStart = if (prevPrevNewline >= 0) prevPrevNewline + 1 else 0
-                val targetLen = prevNewline - targetStart
-                targetStart + col.coerceAtMost(targetLen)
-            } else {
-                val nextNewline = text.indexOf('\n', startIndex = p)
-                if (nextNewline < 0) return text.length
-                val targetStart = nextNewline + 1
-                val nextNextNewline = text.indexOf('\n', startIndex = targetStart)
-                val targetEnd = if (nextNextNewline >= 0) nextNextNewline else text.length
-                val targetLen = targetEnd - targetStart
-                targetStart + col.coerceAtMost(targetLen)
+                val nextLineEnd = if (nextNewline >= 0) nextNewline else text.length
+                if (p == nextLineEnd) text.length else nextLineEnd
             }
         }
     }

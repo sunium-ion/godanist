@@ -465,20 +465,25 @@ class QwertyKeyboardView @JvmOverloads constructor(
 
     private fun handleArrowMove(kv: QwertyKeyView, cmd: QwertyCommand, dx: Float, dy: Float) {
         val scale = (100f / flickSensitivityValue.coerceIn(50, 200)).coerceIn(0.6f, 1.6f)
-        val threshold = dp(24f) * scale
+        val threshold = dp(15f) * scale
         val resolved = if (kotlin.math.hypot(dx, dy) < threshold) {
             cmd
-        } else if (abs(dx) >= abs(dy)) {
-            if (dx < 0f) QwertyCommand.CURSOR_LEFT else QwertyCommand.CURSOR_RIGHT
-        } else {
+        } else if (abs(dy) >= abs(dx) * 0.85f) {
             if (dy < 0f) QwertyCommand.CURSOR_UP else QwertyCommand.CURSOR_DOWN
+        } else {
+            if (dx < 0f) QwertyCommand.CURSOR_LEFT else QwertyCommand.CURSOR_RIGHT
         }
         if (resolved != activeArrowCommand) {
             activeArrowCommand = resolved
             if (!cursorRepeatStarted) {
                 popups.showArrowPopup(kv, resolved, showPopup)
+                mainHandler.removeCallbacks(cursorRepeatRunnable)
+                mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
             }
             onStepFeedback()
+        } else if (!cursorRepeatStarted && resolved == cmd && abs(dy) >= dp(7f) && abs(dy) > abs(dx)) {
+            mainHandler.removeCallbacks(cursorRepeatRunnable)
+            mainHandler.postDelayed(cursorRepeatRunnable, longPressTimeoutMs)
         }
     }
 

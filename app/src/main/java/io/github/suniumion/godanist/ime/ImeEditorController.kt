@@ -1,6 +1,8 @@
 package io.github.suniumion.godanist.ime
 
+import android.os.SystemClock
 import android.text.InputType
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -189,26 +191,77 @@ internal object ImeEditorController {
         }
     }
 
+    fun canMoveCursorVertically(info: EditorInfo?, hasNewline: Boolean): Boolean {
+        if (hasNewline) return true
+        if (info == null) return true
+        val inputType = info.inputType
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        if (inputClass == InputType.TYPE_NULL) return true
+        if (inputClass != InputType.TYPE_CLASS_TEXT) return false
+        val multiLineFlags =
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE
+        if ((inputType and multiLineFlags) != 0) return true
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        if (variation == InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE) return true
+        if (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT) {
+            val noEnter = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+            val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+            return noEnter ||
+                action == EditorInfo.IME_ACTION_NONE ||
+                action == EditorInfo.IME_ACTION_UNSPECIFIED
+        }
+        return false
+    }
+
+    fun sendSoftKeyEvent(ic: InputConnection, keyCode: Int, shift: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        val deviceId = KeyCharacterMap.VIRTUAL_KEYBOARD
+        if (shift) {
+            val meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta, deviceId, 0, flags))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta, deviceId, 0, flags))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta, deviceId, 0, flags))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0, deviceId, 0, flags))
+        } else {
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0, deviceId, 0, flags))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, 0, deviceId, 0, flags))
+        }
+    }
+
     fun moveCursorVertical(
         ic: InputConnection,
         info: EditorInfo?,
         deltaY: Int,
         sendKey: (Int) -> Unit,
     ) {
-        val isMultiLineFlag = info != null && (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (deltaY == 0) return
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         val text = extracted?.text
-        val hasNewline = text?.contains('\n') == true
+        val hasNewline = text != null && (text.contains('\n') || text.contains('\r'))
 
-        if (!isMultiLineFlag && !hasNewline) {
+        if (!canMoveCursorVertically(info, hasNewline)) {
             return
         }
 
-        if (extracted != null && text != null && extracted.selectionStart >= 0) {
+        if (extracted != null && text != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
             val selStart = extracted.selectionStart.coerceIn(0, text.length)
             val selEnd = extracted.selectionEnd.coerceIn(0, text.length)
-            if (deltaY < 0 && minOf(selStart, selEnd) == 0) return
-            if (deltaY > 0 && maxOf(selStart, selEnd) >= text.length) return
+            if (selStart != selEnd) {
+                val minSel = minOf(selStart, selEnd)
+                val maxSel = maxOf(selStart, selEnd)
+                if (deltaY < 0 && minSel == 0) {
+                    ic.setSelection(0, 0)
+                    return
+                }
+                if (deltaY > 0 && maxSel >= text.length) {
+                    ic.setSelection(text.length, text.length)
+                    return
+                }
+            } else {
+                if (deltaY < 0 && selStart == 0) return
+                if (deltaY > 0 && selEnd >= text.length) return
+            }
         } else {
             if (deltaY < 0 && ic.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
             if (deltaY > 0 && ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return

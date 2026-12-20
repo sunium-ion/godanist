@@ -1,9 +1,11 @@
 package io.github.suniumion.godanist.ime
 
 import android.os.Bundle
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
@@ -21,6 +23,8 @@ class ImeTextSelectionControllerTest {
         var selEnd: Int,
     ) : InputConnection {
         private var text: String = initialText
+        val sentKeyEvents = mutableListOf<KeyEvent?>()
+        val setSelectionCalls = mutableListOf<Pair<Int, Int>>()
 
         override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText =
             ExtractedText().apply {
@@ -33,6 +37,7 @@ class ImeTextSelectionControllerTest {
             if (selStart == selEnd) null else text.substring(minOf(selStart, selEnd), maxOf(selStart, selEnd))
 
         override fun setSelection(start: Int, end: Int): Boolean {
+            setSelectionCalls += start to end
             selStart = start.coerceIn(0, text.length)
             selEnd = end.coerceIn(0, text.length)
             return true
@@ -53,7 +58,10 @@ class ImeTextSelectionControllerTest {
         override fun performContextMenuAction(id: Int): Boolean = false
         override fun beginBatchEdit(): Boolean = true
         override fun endBatchEdit(): Boolean = true
-        override fun sendKeyEvent(event: KeyEvent?): Boolean = false
+        override fun sendKeyEvent(event: KeyEvent?): Boolean {
+            sentKeyEvents += event
+            return true
+        }
         override fun clearMetaKeyStates(states: Int): Boolean = false
         override fun reportFullscreenMode(enabled: Boolean): Boolean = false
         override fun performPrivateCommand(action: String?, data: Bundle?): Boolean = false
@@ -86,16 +94,45 @@ class ImeTextSelectionControllerTest {
     }
 
     @Test
-    fun stepVerticalLinePreservesColumnAndClamps() {
-        val text = "abcdef\nhi\n12345"
-        // From 'e' at index 4 on line 0 -> down to line 1 ("hi", len 2 -> index 7 + 2 = 9)
-        assertEquals(9, ImeTextSelectionController.stepVerticalLine(text, 4, +1))
-        // From 'h' at index 7 on line 1 -> up to line 0 index 0
-        assertEquals(0, ImeTextSelectionController.stepVerticalLine(text, 7, -1))
-        // From index 4 on line 0 -> up clamps to 0
-        assertEquals(0, ImeTextSelectionController.stepVerticalLine(text, 4, -1))
-        // From index 11 on line 2 -> down clamps to text.length
-        assertEquals(text.length, ImeTextSelectionController.stepVerticalLine(text, 11, +1))
+    fun moveVerticalDispatchesShiftPlusDpadLifecycleAndAllowsSelectAllShrink() {
+        val multiLineInfo = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+
+        // 1. After selectAll (0..10), UP shrinks from focus=10 rather than blocking on minSel==0,
+        //    while DOWN is blocked because focus is already at text.length.
+        val icSelectAll = FakeInputConnection("line1\nline2", selStart = 0, selEnd = 11)
+        val sc = ImeTextSelectionController()
+        sc.selectAll(icSelectAll)
+
+        sc.moveVertical(icSelectAll, multiLineInfo, +1, {})
+        assertEquals(0, icSelectAll.sentKeyEvents.size)
+
+        sc.moveVertical(icSelectAll, multiLineInfo, -1, {})
+        // Shift down, DPAD_UP down, DPAD_UP up, Shift up = 4 KeyEvents
+        assertEquals(4, icSelectAll.sentKeyEvents.size)
+
+        // 2. Even without explicit '\n' (soft-wrapped multi-line field), moveVertical works
+        val wrappedIc = FakeInputConnection("soft wrapped long text", selStart = 12, selEnd = 12)
+        val sc2 = ImeTextSelectionController()
+        sc2.toggleSelection(wrappedIc)
+        sc2.moveVertical(wrappedIc, multiLineInfo, -1, {})
+        assertEquals(4, wrappedIc.sentKeyEvents.size)
+
+        // 3. Backward horizontal selection (anchor=4, focus=1) syncs directional (4, 1) before vertical Shift+DPAD
+        val backwardIc = FakeInputConnection("abcd\nefgh", selStart = 4, selEnd = 4)
+        val sc3 = ImeTextSelectionController()
+        sc3.toggleSelection(backwardIc)
+        sc3.moveHorizontal(backwardIc, -1) {}
+        sc3.moveHorizontal(backwardIc, -1) {}
+        assertEquals(4 to 2, backwardIc.selStart to backwardIc.selEnd)
+        // Simulate an editor normalizing (4, 2) -> (2, 4) before vertical move
+        backwardIc.selStart = 2
+        backwardIc.selEnd = 4
+        backwardIc.setSelectionCalls.clear()
+        sc3.moveVertical(backwardIc, multiLineInfo, -1, {})
+        assertEquals(listOf(4 to 2), backwardIc.setSelectionCalls)
+        assertEquals(4, backwardIc.sentKeyEvents.size)
     }
 
     @Test
@@ -109,6 +146,17 @@ class ImeTextSelectionControllerTest {
                 selEnd = 5,
                 cachedAnchor = 5,
                 cachedFocus = 2,
+            ),
+        )
+        // After vertical Shift+DPAD, cachedFocus is null while cachedAnchor=5; normalized (1, 5) resolves to (5, 1)
+        assertEquals(
+            5 to 1,
+            ImeTextSelectionController.resolveSelectionEndpoints(
+                textLength = 10,
+                selStart = 1,
+                selEnd = 5,
+                cachedAnchor = 5,
+                cachedFocus = null,
             ),
         )
         // If editor selection changed externally to (1, 4), re-sync to (1, 4)
@@ -133,16 +181,16 @@ class ImeTextSelectionControllerTest {
         assertTrue(sc.isSelecting)
 
         sc.moveHorizontal(ic, -1) {}
-        assertEquals(1 to 2, ic.selStart to ic.selEnd)
+        assertEquals(2 to 1, ic.selStart to ic.selEnd)
         assertTrue(sc.isSelecting)
 
         sc.moveHorizontal(ic, -1) {}
-        assertEquals(0 to 2, ic.selStart to ic.selEnd)
+        assertEquals(2 to 0, ic.selStart to ic.selEnd)
         assertTrue(sc.isSelecting)
 
         // Reverse direction past anchor (2) -> selection flips to (2, 3)
         sc.moveHorizontal(ic, +1) {}
-        assertEquals(1 to 2, ic.selStart to ic.selEnd)
+        assertEquals(2 to 1, ic.selStart to ic.selEnd)
         sc.moveHorizontal(ic, +1) {}
         assertEquals(2 to 2, ic.selStart to ic.selEnd)
         sc.moveHorizontal(ic, +1) {}

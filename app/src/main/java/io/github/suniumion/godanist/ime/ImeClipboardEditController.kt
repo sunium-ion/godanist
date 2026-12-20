@@ -1,6 +1,5 @@
 package io.github.suniumion.godanist.ime
 
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -31,6 +30,16 @@ internal class ImeClipboardEditController(
     fun activeEditorInfo(hostEditorInfo: EditorInfo?): EditorInfo? =
         editEditorInfo ?: hostEditorInfo
 
+    fun moveVerticalIfRouted(
+        popup: ClipboardEditPopupView?,
+        deltaY: Int,
+        extendSelection: Boolean,
+    ): Boolean {
+        if (editInputConnection == null) return false
+        popup?.moveCursorVertical(deltaY, extendSelection)
+        return true
+    }
+
     fun dispatchKeyEvent(
         keyCode: Int,
         popup: ClipboardEditPopupView?,
@@ -43,13 +52,9 @@ internal class ImeClipboardEditController(
                     editIc.commitText("\n", 1)
                     editorSync.recordLiteralCommit(1)
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> popup?.moveCursorVertical(-1)
-                KeyEvent.KEYCODE_DPAD_DOWN -> popup?.moveCursorVertical(+1)
-                else -> {
-                    val now = SystemClock.uptimeMillis()
-                    editIc.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-                    editIc.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-                }
+                KeyEvent.KEYCODE_DPAD_UP -> popup?.moveCursorVertical(-1, extendSelection = false)
+                KeyEvent.KEYCODE_DPAD_DOWN -> popup?.moveCursorVertical(+1, extendSelection = false)
+                else -> ImeEditorController.sendSoftKeyEvent(editIc, keyCode, shift = false)
             }
             return
         }

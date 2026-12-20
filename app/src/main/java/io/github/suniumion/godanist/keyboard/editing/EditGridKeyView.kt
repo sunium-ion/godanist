@@ -81,6 +81,7 @@ internal class EditGridKeyView(
                     onTouchActionDown(spec)
                     true
                 }
+                MotionEvent.ACTION_MOVE -> true
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     isKeyPressed = false
                     invalidate()
