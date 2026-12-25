@@ -111,6 +111,7 @@ class GodanistImeService : InputMethodService(),
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isTemporaryIncognito: Boolean = false
+    private var isInputViewActive: Boolean = false
 
     private val commandRouter = ImeCommandRouter(
         object : ImeCommandHost {
@@ -550,6 +551,7 @@ class GodanistImeService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        isInputViewActive = true
         if (clipboardEditController.isEditing) {
             closeClipboardEditor(save = false, returnToClipboard = false)
         }
@@ -608,6 +610,8 @@ class GodanistImeService : InputMethodService(),
 
     override fun onWindowShown() {
         super.onWindowShown()
+        isInputViewActive = true
+        syncIncognitoState()
         if (::clipboardStore.isInitialized && !isEffectiveIncognito()) {
             clipboardStore.syncFromSystemClipboard()
         }
@@ -632,6 +636,11 @@ class GodanistImeService : InputMethodService(),
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        isInputViewActive = false
+        if (::clipboardStore.isInitialized) {
+            clipboardStore.recordingEnabled = false
+            clipboardStore.stopObserving()
+        }
         clipboardEditController.resetBackFlag()
         if (clipboardEditController.isEditing) {
             closeClipboardEditor(save = false, returnToClipboard = false)
@@ -650,6 +659,7 @@ class GodanistImeService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        isInputViewActive = false
         clipboardEditController.resetBackFlag()
         if (clipboardEditController.isEditing) {
             closeClipboardEditor(save = false, returnToClipboard = false)
@@ -669,11 +679,9 @@ class GodanistImeService : InputMethodService(),
             candidateBar.clearInlineSuggestions()
             candidateBar.submitCandidates(emptyList())
         }
-        if (finishingInput) {
-            if (::clipboardStore.isInitialized) {
-                clipboardStore.recordingEnabled = false
-                clipboardStore.stopObserving()
-            }
+        if (::clipboardStore.isInitialized) {
+            clipboardStore.recordingEnabled = false
+            clipboardStore.stopObserving()
         }
     }
 
@@ -785,6 +793,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        isInputViewActive = false
         deleteDialog.dismiss()
         cancelAllKeyboardInputs()
         if (::feedbackController.isInitialized) feedbackController.cancel()
@@ -1174,6 +1183,7 @@ class GodanistImeService : InputMethodService(),
             layerController = layerController,
             isEffectiveIncognito = isEffectiveIncognito(),
             isTemporaryIncognito = isTemporaryIncognito,
+            isInputViewActive = isInputViewActive,
         )
     }
 
@@ -1240,7 +1250,11 @@ class GodanistImeService : InputMethodService(),
             symbolView.recordHistory = !effectiveLearningOff
         }
         if (::clipboardStore.isInitialized) {
-            val activeClipboard = prefs.clipboardRetention != ClipboardRetention.OFF && !editorOrTempIncognito
+            val activeClipboard = ImeEditorController.shouldObserveClipboard(
+                retention = prefs.clipboardRetention,
+                isIncognito = editorOrTempIncognito,
+                isInputViewActive = isInputViewActive,
+            )
             clipboardStore.recordingEnabled = activeClipboard
             if (activeClipboard) {
                 clipboardStore.startObserving()

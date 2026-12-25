@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import io.github.suniumion.godanist.settings.ClipboardRetention
 import java.text.BreakIterator
 
 internal object ImeEditorController {
@@ -68,6 +69,12 @@ internal object ImeEditorController {
             else -> false
         }
     }
+
+    fun shouldObserveClipboard(
+        retention: ClipboardRetention,
+        isIncognito: Boolean,
+        isInputViewActive: Boolean,
+    ): Boolean = retention != ClipboardRetention.OFF && !isIncognito && isInputViewActive
 
     fun shouldOfferOtp(info: EditorInfo?, isTemporaryIncognito: Boolean): Boolean {
         if (info == null) return false

@@ -2,6 +2,7 @@ package io.github.suniumion.godanist.ime
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import io.github.suniumion.godanist.settings.ClipboardRetention
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -187,5 +188,37 @@ class ImeEditorControllerTest {
         assertTrue(ImeEditorController.canMoveCursorVertically(webTextarea, hasNewline = false))
         assertFalse(ImeEditorController.canMoveCursorVertically(webSearchBox, hasNewline = false))
         assertFalse(ImeEditorController.canMoveCursorVertically(numberField, hasNewline = false))
+    }
+
+    @Test
+    fun shouldObserveClipboardRequiresVisibleNonIncognitoViewAndRetentionEnabled() {
+        assertFalse(
+            ImeEditorController.shouldObserveClipboard(
+                retention = ClipboardRetention.TWENTY_FOUR_HOURS,
+                isIncognito = false,
+                isInputViewActive = false,
+            ),
+        )
+        assertFalse(
+            ImeEditorController.shouldObserveClipboard(
+                retention = ClipboardRetention.TWENTY_FOUR_HOURS,
+                isIncognito = true,
+                isInputViewActive = true,
+            ),
+        )
+        assertFalse(
+            ImeEditorController.shouldObserveClipboard(
+                retention = ClipboardRetention.OFF,
+                isIncognito = false,
+                isInputViewActive = true,
+            ),
+        )
+        assertTrue(
+            ImeEditorController.shouldObserveClipboard(
+                retention = ClipboardRetention.TWENTY_FOUR_HOURS,
+                isIncognito = false,
+                isInputViewActive = true,
+            ),
+        )
     }
 }

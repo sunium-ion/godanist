@@ -68,6 +68,7 @@ internal class ImeAppearanceController {
         layerController: ImeLayerController,
         isEffectiveIncognito: Boolean,
         isTemporaryIncognito: Boolean,
+        isInputViewActive: Boolean,
     ) {
         val palette = resolvePalette(context, prefs)
         val font = KeyboardFontResolver.resolve(context, prefs.keyboardFont)
@@ -121,7 +122,7 @@ internal class ImeAppearanceController {
 
         val clipboardEnabled = prefs.clipboardRetention != ClipboardRetention.OFF
         prefs.clipboardRetention.applyTo(clipboardStore)
-        if (clipboardEnabled && !isEffectiveIncognito) {
+        if (ImeEditorController.shouldObserveClipboard(prefs.clipboardRetention, isEffectiveIncognito, isInputViewActive)) {
             clipboardStore.recordingEnabled = true
             clipboardStore.pruneExpired()
             clipboardStore.startObserving()
@@ -130,6 +131,8 @@ internal class ImeAppearanceController {
             clipboardStore.stopObserving()
             if (!clipboardEnabled) {
                 clipboardStore.clearUnpinned()
+            } else {
+                clipboardStore.pruneExpired()
             }
         }
         targets.clipboardView.historyRecordingEnabled = clipboardEnabled
