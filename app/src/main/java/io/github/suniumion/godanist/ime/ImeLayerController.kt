@@ -81,6 +81,12 @@ internal class ImeLayerController {
         activeLayer = underlyingTextLayer(layerBeforeClipboard)
     }
 
+    fun closeOverlayIfActive(): Boolean {
+        if (!isOverlayLayer()) return false
+        activeLayer = underlyingTextLayer(activeLayer)
+        return true
+    }
+
     fun enterNumberMode() {
         activeLayer = ActiveLayer.NUMBER
     }

@@ -612,6 +612,14 @@ class GodanistImeService : InputMethodService(),
             clipboardStore.syncFromSystemClipboard()
         }
         refreshClipboardInlineSuggestions()
+        if (::candidateBar.isInitialized && ::keyboardContainer.isInitialized) {
+            if (!layerController.isOverlayLayer() && !candidateBar.isVisible) {
+                updateHeightsForExpansion(candidateBar.isExpanded)
+            }
+            if (::rootContainer.isInitialized) {
+                rootContainer.requestLayout()
+            }
+        }
     }
 
     override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
@@ -627,6 +635,14 @@ class GodanistImeService : InputMethodService(),
         clipboardEditController.resetBackFlag()
         if (clipboardEditController.isEditing) {
             closeClipboardEditor(save = false, returnToClipboard = false)
+        }
+        inlineAutofill.reset()
+        if (::candidateBar.isInitialized) {
+            candidateBar.setExpanded(false)
+            candidateBar.clearInlineSuggestions()
+        }
+        if (layerController.closeOverlayIfActive() && ::godanView.isInitialized) {
+            updateActiveLayerViews()
         }
         deleteDialog.dismiss()
         cancelAllKeyboardInputs()
@@ -647,14 +663,13 @@ class GodanistImeService : InputMethodService(),
         editorSync.clearComposingFlag()
         setKeyboardsComposing(false)
         setKeyboardsReconvertSelection(false)
+        inlineAutofill.reset()
         if (::candidateBar.isInitialized) {
+            candidateBar.setExpanded(false)
+            candidateBar.clearInlineSuggestions()
             candidateBar.submitCandidates(emptyList())
-            if (finishingInput) {
-                candidateBar.clearInlineSuggestions()
-            }
         }
         if (finishingInput) {
-            inlineAutofill.reset()
             if (::clipboardStore.isInitialized) {
                 clipboardStore.recordingEnabled = false
                 clipboardStore.stopObserving()

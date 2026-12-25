@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -13,6 +15,7 @@ import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.SurfaceControl
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -21,6 +24,8 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.inline.InlineContentView
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -58,6 +63,12 @@ class CandidateBarView @JvmOverloads constructor(
         val textScaleX: Float,
     )
 
+    internal data class BarVisibilityState(
+        val showQuickMenu: Boolean,
+        val showInlineScroll: Boolean,
+        val showCandidates: Boolean,
+    )
+
     private var palette: GboardDefaultPalette.Palette = GboardDefaultPalette.forNightMode(
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
     )
@@ -72,6 +83,7 @@ class CandidateBarView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private var customTypeface: Typeface? = null
     private var currentInlineViews: List<View> = emptyList()
+    private val activeInlineSurfaceViews = LinkedHashSet<View>()
     private var clipboardSuggestionTexts: List<String> = emptyList()
     private var onClipboardSuggestionSelect: (String) -> Unit = {}
     private var onClipboardSuggestionDismiss: () -> Unit = {}
@@ -168,15 +180,6 @@ class CandidateBarView @JvmOverloads constructor(
             isVisible = false
         }
 
-        addView(
-            recyclerView,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
-        addView(
-            quickMenuRow,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL or Gravity.START),
-        )
-
         inlineRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -192,9 +195,18 @@ class CandidateBarView @JvmOverloads constructor(
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT),
             )
         }
+
+        addView(
+            recyclerView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
         addView(
             inlineScrollView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
+        addView(
+            quickMenuRow,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER_VERTICAL or Gravity.START),
         )
         addView(
             expandBtn,
@@ -259,6 +271,7 @@ class CandidateBarView @JvmOverloads constructor(
             updateQuickMenuVisibility()
             return
         }
+        detachInlineSurfaceCallbacks(currentInlineViews)
         currentInlineViews = views
         rebuildInlineRow()
         updateQuickMenuVisibility()
@@ -301,6 +314,9 @@ class CandidateBarView @JvmOverloads constructor(
                 val w = existingLp?.width?.takeIf { it > 0 } ?: ViewGroup.LayoutParams.WRAP_CONTENT
                 val h = existingLp?.height?.takeIf { it > 0 } ?: dp(38)
                 (view.parent as? ViewGroup)?.removeView(view)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view is InlineContentView) {
+                    attachInlineSurfaceCallback(view)
+                }
                 inlineRow.addView(
                     view,
                     LinearLayout.LayoutParams(w, h).apply {
@@ -506,11 +522,67 @@ class CandidateBarView @JvmOverloads constructor(
         )
     }
 
+    private fun isInlineContentView(view: View): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view is InlineContentView
+
+    private fun runOnUiThread(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            post(action)
+        }
+    }
+
+    private fun detachInlineSurfaceCallbacks(views: List<View>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            for (view in views) {
+                if (view is InlineContentView) {
+                    view.setSurfaceControlCallback(null)
+                }
+            }
+        }
+        activeInlineSurfaceViews.clear()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun attachInlineSurfaceCallback(view: InlineContentView) {
+        view.setSurfaceControlCallback(
+            object : InlineContentView.SurfaceControlCallback {
+                override fun onCreated(surfaceControl: SurfaceControl) {
+                    runOnUiThread {
+                        if (currentInlineViews.any { it === view } && activeInlineSurfaceViews.add(view)) {
+                            updateQuickMenuVisibility()
+                        }
+                    }
+                }
+
+                override fun onDestroyed(surfaceControl: SurfaceControl) {
+                    runOnUiThread {
+                        if (activeInlineSurfaceViews.remove(view)) {
+                            updateQuickMenuVisibility()
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     private fun updateQuickMenuVisibility() {
-        val hasInline = inlineRow.childCount > 0
-        quickMenuRow.isVisible = items.isEmpty() && !hasInline
-        inlineScrollView.isVisible = items.isEmpty() && hasInline
-        recyclerView.isVisible = items.isNotEmpty()
+        val hasInlineChildren = inlineRow.childCount > 0
+        val hasReadyInlineContent = when {
+            currentInlineViews.isNotEmpty() -> currentInlineViews.any { v ->
+                !isInlineContentView(v) || activeInlineSurfaceViews.contains(v)
+            }
+            else -> hasInlineChildren
+        }
+        val visibility = computeBarVisibility(
+            hasCandidates = items.isNotEmpty(),
+            hasInlineChildren = hasInlineChildren,
+            hasReadyInlineContent = hasReadyInlineContent,
+        )
+        quickMenuRow.isVisible = visibility.showQuickMenu
+        inlineScrollView.isVisible = visibility.showInlineScroll
+        recyclerView.isVisible = visibility.showCandidates
         if (activeLayoutMode == LayoutMode.SINGLE_ROW) {
             val rvLp = recyclerView.layoutParams as LayoutParams
             val targetMarginEnd = if (items.isNotEmpty()) dp(40) else 0
@@ -575,6 +647,16 @@ class CandidateBarView @JvmOverloads constructor(
     private fun dp(value: Int): Int = (value * density).toInt()
 
     companion object {
+        internal fun computeBarVisibility(
+            hasCandidates: Boolean,
+            hasInlineChildren: Boolean,
+            hasReadyInlineContent: Boolean,
+        ): BarVisibilityState = BarVisibilityState(
+            showQuickMenu = !hasCandidates && !hasReadyInlineContent,
+            showInlineScroll = !hasCandidates && hasInlineChildren,
+            showCandidates = hasCandidates,
+        )
+
         internal fun packIntoJustifiedRows(
             candidates: List<MozcCandidateItem>,
             fullWidthPx: Int,

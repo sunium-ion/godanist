@@ -109,4 +109,45 @@ class ImeLayerControllerTest {
         assertEquals(ActiveLayer.FLICK_EN, controller.activeLayer)
         assertFalse(controller.isJapaneseMode)
     }
+
+    @Test
+    fun closeOverlayIfActiveRestoresUnderlyingTextLayerAndIgnoresNonOverlayLayers() {
+        val prefs = PreferencesRepository(InMemoryContext())
+        val controller = ImeLayerController()
+
+        // Non-overlay layers are left untouched
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+        assertFalse(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+
+        controller.enterNumberMode()
+        assertEquals(ActiveLayer.NUMBER, controller.activeLayer)
+        assertFalse(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.NUMBER, controller.activeLayer)
+
+        // Overlay layers restore the underlying Japanese layer
+        controller.syncWithLanguageMode(prefs)
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+
+        controller.openSymbols()
+        assertTrue(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+
+        controller.openClipboard()
+        assertTrue(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+
+        controller.openTextEditing()
+        assertTrue(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.GODAN, controller.activeLayer)
+
+        // Overlay layers restore the underlying English layer
+        controller.isJapaneseMode = false
+        controller.syncWithLanguageMode(prefs)
+        assertEquals(ActiveLayer.QWERTY_EN, controller.activeLayer)
+
+        controller.openClipboard()
+        assertTrue(controller.closeOverlayIfActive())
+        assertEquals(ActiveLayer.QWERTY_EN, controller.activeLayer)
+    }
 }
