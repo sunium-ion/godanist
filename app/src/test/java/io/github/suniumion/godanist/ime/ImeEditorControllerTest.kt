@@ -3,6 +3,7 @@ package io.github.suniumion.godanist.ime
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import io.github.suniumion.godanist.settings.ClipboardRetention
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -220,5 +221,14 @@ class ImeEditorControllerTest {
                 isInputViewActive = true,
             ),
         )
+    }
+
+    @Test
+    fun extractPrecedingTextBeforePreeditDropsComposingSuffix() {
+        assertEquals("東京", ImeEditorController.extractPrecedingTextBeforePreedit("東京か", 1))
+        assertEquals("", ImeEditorController.extractPrecedingTextBeforePreedit("か", 1))
+        assertEquals("今日", ImeEditorController.extractPrecedingTextBeforePreedit("今日はあ", 2))
+        assertEquals("", ImeEditorController.extractPrecedingTextBeforePreedit("あ", 2))
+        assertEquals("東京", ImeEditorController.extractPrecedingTextBeforePreedit("東京", 0))
     }
 }

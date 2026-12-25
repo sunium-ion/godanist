@@ -127,6 +127,7 @@ class GodanistImeService : InputMethodService(),
             override fun dispatchActiveKeyEvent(keyCode: Int) = this@GodanistImeService.dispatchActiveKeyEvent(keyCode)
             override fun currentSpaceText(): String = this@GodanistImeService.currentSpaceText()
             override fun precedingTextIfStartingComposition(): String = this@GodanistImeService.precedingTextIfStartingComposition()
+            override fun precedingTextBeforePreedit(): String = this@GodanistImeService.precedingTextBeforePreedit()
             override fun commitLiteralText(text: String, resetHistoryChain: Boolean) =
                 this@GodanistImeService.commitLiteralText(text, resetHistoryChain)
             override fun replacePrecedingCharsAndCommit(deleteLength: Int, text: String, resetHistoryChain: Boolean) =
@@ -1397,6 +1398,12 @@ class GodanistImeService : InputMethodService(),
 
     private fun precedingTextIfStartingComposition(): String =
         if (editorSync.hasPreeditInEditor) "" else currentPrecedingText()
+
+    private fun precedingTextBeforePreedit(): String {
+        val preeditLen = editorSync.currentPreeditLength.coerceAtLeast(0)
+        val before = activeInputConnection()?.getTextBeforeCursor(32 + preeditLen, 0)?.toString().orEmpty()
+        return ImeEditorController.extractPrecedingTextBeforePreedit(before, preeditLen)
+    }
 
     private fun currentPrecedingText(): String =
         activeInputConnection()?.getTextBeforeCursor(32, 0)?.toString().orEmpty()

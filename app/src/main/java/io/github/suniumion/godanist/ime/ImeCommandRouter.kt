@@ -27,6 +27,7 @@ internal interface ImeCommandHost {
     fun dispatchActiveKeyEvent(keyCode: Int)
     fun currentSpaceText(): String
     fun precedingTextIfStartingComposition(): String
+    fun precedingTextBeforePreedit(): String
     fun commitLiteralText(text: String, resetHistoryChain: Boolean = true)
     fun replacePrecedingCharsAndCommit(deleteLength: Int, text: String, resetHistoryChain: Boolean = true)
     fun performEditorBackspace()
@@ -265,8 +266,11 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
         val nextChar = KanaCharacterTransformer.transform(lastChar, kind) ?: return
         if (nextChar == lastChar) return
         if (host.editorSync.hasPreeditInEditor) {
-            host.mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
-            host.mozc.sendLiteralInJapaneseMode(nextChar.toString(), host.precedingTextIfStartingComposition())
+            host.mozc.replaceLastPreeditChar(
+                expectedLastChar = lastChar,
+                replacementChar = nextChar,
+                precedingBeforePreedit = host.precedingTextBeforePreedit(),
+            )
         } else {
             host.replacePrecedingCharsAndCommit(1, nextChar.toString())
         }

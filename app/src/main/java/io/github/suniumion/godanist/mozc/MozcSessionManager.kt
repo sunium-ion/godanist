@@ -38,6 +38,7 @@ class MozcSessionManager internal constructor(
     private var currentIncognito: Boolean = false
     private var currentPunctuationMethod: Config.PunctuationMethod = Config.PunctuationMethod.TOUTEN_KUTEN
     private var currentSymbolMethod: Config.SymbolMethod = Config.SymbolMethod.CORNER_BRACKET_MIDDLE_DOT
+    private var lastRawPreedit: String = ""
     private var lastPendingTailAscii: String = ""
     private var lastSegmentCount: Int = 0
     private var lastHighlightedSegmentIndex: Int = -1
@@ -186,6 +187,16 @@ class MozcSessionManager internal constructor(
     fun sendLiteralInJapaneseModeSync(text: String, precedingText: String = ""): MozcUiSnapshot =
         executor.submit(Callable { sendLiteralInJapaneseModeLocked(text, precedingText) }).get()
 
+    fun replaceLastPreeditChar(
+        expectedLastChar: Char,
+        replacementChar: Char,
+        precedingBeforePreedit: String = "",
+    ) {
+        dispatchOptional {
+            replaceLastPreeditCharLocked(expectedLastChar, replacementChar, precedingBeforePreedit)
+        }
+    }
+
     fun sendSpecialKey(specialKey: SpecialKey, fallback: MozcUiSnapshot.FallbackAction? = null) {
         dispatch { sendSpecialKeyLocked(specialKey, fallback) }
     }
@@ -239,6 +250,7 @@ class MozcSessionManager internal constructor(
         executor.execute {
             runCatching {
                 ensureSessionLocked()
+                lastRawPreedit = ""
                 lastPendingTailAscii = ""
                 lastSegmentCount = 0
                 lastHighlightedSegmentIndex = -1
@@ -263,6 +275,7 @@ class MozcSessionManager internal constructor(
         executor.execute {
             runCatching {
                 ensureSessionLocked()
+                lastRawPreedit = ""
                 lastPendingTailAscii = ""
                 lastSegmentCount = 0
                 lastHighlightedSegmentIndex = -1
@@ -333,6 +346,10 @@ class MozcSessionManager internal constructor(
     }
 
     private fun dispatch(block: () -> MozcUiSnapshot) {
+        dispatchOptional { block() }
+    }
+
+    private fun dispatchOptional(block: () -> MozcUiSnapshot?) {
         val expectedGen = sessionGeneration.get()
         executor.execute {
             if (sessionGeneration.get() != expectedGen) return@execute
@@ -523,6 +540,36 @@ class MozcSessionManager internal constructor(
         return toSnapshot(out, unconsumedLiteralText = fallbackLiteral)
     }
 
+    private fun replaceLastPreeditCharLocked(
+        expectedLastChar: Char,
+        replacementChar: Char,
+        precedingBeforePreedit: String,
+    ): MozcUiSnapshot? {
+        ensureSessionLocked()
+        if (!canReplaceLastPreeditChar(
+                rawPreedit = lastRawPreedit,
+                highlightedSegmentIndex = lastHighlightedSegmentIndex,
+                pendingTailAscii = lastPendingTailAscii,
+                expectedLastChar = expectedLastChar,
+            )
+        ) {
+            return null
+        }
+        val beforeRawPreedit = lastRawPreedit
+        val backOut = evalRawLocked(
+            Input.newBuilder()
+                .setType(Input.CommandType.SEND_KEY)
+                .setId(sessionId)
+                .setKey(KeyEvent.newBuilder().setSpecialKey(SpecialKey.BACKSPACE)),
+        )
+        val afterBackRawPreedit = MozcSnapshotConverter.extractRawPreedit(backOut)
+        if (!didBackspaceRemoveLastPreeditChar(beforeRawPreedit, afterBackRawPreedit)) {
+            return toSnapshot(backOut)
+        }
+        val preceding = if (afterBackRawPreedit.isEmpty()) precedingBeforePreedit else ""
+        return sendLiteralInJapaneseModeLocked(replacementChar.toString(), preceding)
+    }
+
     private fun sendSpecialKeyLocked(
         specialKey: SpecialKey,
         fallback: MozcUiSnapshot.FallbackAction?,
@@ -596,6 +643,7 @@ class MozcSessionManager internal constructor(
     ): MozcUiSnapshot {
         ensureSessionLocked()
         setInputModeLocked(table, CompositionMode.HIRAGANA)
+        lastRawPreedit = ""
         lastPendingTailAscii = ""
         lastSegmentCount = 0
         lastHighlightedSegmentIndex = -1
@@ -696,6 +744,7 @@ class MozcSessionManager internal constructor(
         )
         lastSegmentCount = result.segmentCount
         lastHighlightedSegmentIndex = result.highlightedSegmentIndex
+        lastRawPreedit = result.snapshot.rawPreedit
         lastPendingTailAscii = result.pendingTailAscii
         lastFocusedCandidateId = result.focusedCandidateId
         return result.snapshot
@@ -714,5 +763,23 @@ class MozcSessionManager internal constructor(
 
         internal fun extractPendingTailAscii(rawPreedit: String): String =
             MozcSnapshotConverter.extractPendingTailAscii(rawPreedit)
+
+        internal fun canReplaceLastPreeditChar(
+            rawPreedit: String,
+            highlightedSegmentIndex: Int,
+            pendingTailAscii: String,
+            expectedLastChar: Char,
+        ): Boolean =
+            rawPreedit.isNotEmpty() &&
+                highlightedSegmentIndex < 0 &&
+                pendingTailAscii.isEmpty() &&
+                rawPreedit.last() == expectedLastChar
+
+        internal fun didBackspaceRemoveLastPreeditChar(
+            beforeRawPreedit: String,
+            afterRawPreedit: String,
+        ): Boolean =
+            beforeRawPreedit.isNotEmpty() &&
+                afterRawPreedit == beforeRawPreedit.dropLast(1)
     }
 }

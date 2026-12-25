@@ -19,6 +19,13 @@ internal object ImeEditorController {
         text.isNotBlank() &&
             text.none { it == '\n' || it == '\r' || it == '\t' || Character.isISOControl(it.code) }
 
+    fun extractPrecedingTextBeforePreedit(textBeforeCursor: String, preeditLength: Int): String {
+        val dropLen = preeditLength.coerceAtLeast(0)
+        if (dropLen == 0) return textBeforeCursor
+        if (textBeforeCursor.length <= dropLen) return ""
+        return textBeforeCursor.dropLast(dropLen)
+    }
+
     fun containsJapaneseScript(text: String): Boolean {
         var i = 0
         while (i < text.length) {

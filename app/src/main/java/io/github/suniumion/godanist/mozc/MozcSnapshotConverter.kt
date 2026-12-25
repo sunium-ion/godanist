@@ -115,6 +115,15 @@ internal object MozcSnapshotConverter {
         )
     }
 
+    fun extractRawPreedit(output: Output): String {
+        if (!output.hasPreedit() || output.preedit.segmentCount == 0) return ""
+        return buildString {
+            for (seg in output.preedit.segmentList) {
+                append(seg.value)
+            }
+        }
+    }
+
     fun extractPendingTailAscii(rawPreedit: String): String {
         if (rawPreedit.isEmpty()) return ""
         var i = rawPreedit.length
