@@ -35,7 +35,12 @@ class NextWordHistoryStore internal constructor(
     }
 
     @Volatile
-    private var dirty = false
+    private var mutationVersion: Long = 0L
+
+    @Volatile
+    private var persistedVersion: Long = 0L
+
+    internal fun hasUnsavedChanges(): Boolean = mutationVersion > persistedVersion
 
     init {
         loadFromDisk()
@@ -66,7 +71,7 @@ class NextWordHistoryStore internal constructor(
         }
 
         if (changed) {
-            dirty = true
+            mutationVersion++
             scheduleSave()
         }
     }
@@ -128,7 +133,7 @@ class NextWordHistoryStore internal constructor(
             if (entries.isEmpty()) {
                 table.remove(key)
             }
-            dirty = true
+            mutationVersion++
             scheduleSave()
         }
     }
@@ -149,7 +154,7 @@ class NextWordHistoryStore internal constructor(
             }
         }
         if (removed) {
-            dirty = true
+            mutationVersion++
             scheduleSave()
         }
     }
@@ -157,7 +162,7 @@ class NextWordHistoryStore internal constructor(
     @Synchronized
     fun clear() {
         table.clear()
-        dirty = false
+        mutationVersion++
         synchronized(diskLock) {
             if (file.exists()) {
                 file.delete()
@@ -167,10 +172,11 @@ class NextWordHistoryStore internal constructor(
                 tmp.delete()
             }
         }
+        persistedVersion = mutationVersion
     }
 
     fun flushSync() {
-        if (!dirty) return
+        if (!hasUnsavedChanges()) return
         runCatching {
             writeExecutor.submit { saveSnapshotToDisk() }.get(500L, java.util.concurrent.TimeUnit.MILLISECONDS)
         }.onFailure {
@@ -201,9 +207,8 @@ class NextWordHistoryStore internal constructor(
     private val diskLock = Any()
 
     private fun saveSnapshotToDisk() {
-        val snapshot: List<String> = synchronized(this) {
-            if (!dirty) return
-            dirty = false
+        val (snapshotVersion, snapshot) = synchronized(this) {
+            if (mutationVersion <= persistedVersion) return
             val lines = ArrayList<String>()
             for ((key, entries) in table) {
                 val safeKey = sanitize(key)
@@ -214,28 +219,28 @@ class NextWordHistoryStore internal constructor(
                     lines.add("$safeKey\t$safeVal\t${entry.count}\t${entry.lastUsedMs}")
                 }
             }
-            lines
+            mutationVersion to lines
         }
 
-        synchronized(diskLock) {
+        val succeeded = synchronized(diskLock) {
             runCatching {
-                val parent = file.parentFile
-                if (parent != null && !parent.exists()) {
-                    parent.mkdirs()
-                }
-                val tmp = File(parent, "${file.name}.tmp")
-                tmp.bufferedWriter(Charsets.UTF_8).use { writer ->
+                AtomicFileWriter.write(file) { out ->
+                    val writer = out.bufferedWriter(Charsets.UTF_8)
                     for (line in snapshot) {
                         writer.write(line)
                         writer.newLine()
                     }
+                    writer.flush()
                 }
-                if (file.exists()) {
-                    file.delete()
-                }
-                check(tmp.renameTo(file)) { "Failed to rename ${tmp.name} to ${file.name}" }
             }.onFailure {
                 Log.w(TAG, "Failed to save next-word history to ${file.name}", it)
+            }.isSuccess
+        }
+        if (succeeded) {
+            synchronized(this) {
+                if (snapshotVersion > persistedVersion) {
+                    persistedVersion = snapshotVersion
+                }
             }
         }
     }

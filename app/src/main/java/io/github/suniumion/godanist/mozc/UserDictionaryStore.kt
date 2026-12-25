@@ -418,15 +418,7 @@ class UserDictionaryStore(
     }
 
     private fun writeAtomically(target: File, writer: (OutputStream) -> Unit) {
-        target.parentFile?.mkdirs()
-        val tmpFile = File(target.parentFile, "${target.name}.tmp")
-        tmpFile.outputStream().use(writer)
-        if (target.exists()) {
-            target.delete()
-        }
-        check(tmpFile.renameTo(target)) {
-            "Failed to save ${target.absolutePath}"
-        }
+        AtomicFileWriter.write(target, writer)
     }
 
     companion object {

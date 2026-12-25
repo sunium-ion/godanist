@@ -38,20 +38,15 @@ object MozcDataInitializer {
         val currentSha = if (stampFile.exists()) stampFile.readText().trim() else ""
 
         if (!dataFile.exists() || dataFile.length() == 0L || (expectedSha.isNotEmpty() && expectedSha != currentSha)) {
-            val tmpFile = File(dataDir, "$DATA_FILE_NAME.tmp")
-            appContext.assets.open(ASSET_DATA_PATH).use { input ->
-                tmpFile.outputStream().use { output ->
+            AtomicFileWriter.write(dataFile) { output ->
+                appContext.assets.open(ASSET_DATA_PATH).use { input ->
                     input.copyTo(output, bufferSize = 64 * 1024)
                 }
             }
-            if (dataFile.exists()) {
-                dataFile.delete()
-            }
-            check(tmpFile.renameTo(dataFile)) {
-                "Failed to move extracted mozc.data into place: ${dataFile.absolutePath}"
-            }
             if (expectedSha.isNotEmpty()) {
-                stampFile.writeText(expectedSha)
+                AtomicFileWriter.write(stampFile) { output ->
+                    output.write(expectedSha.toByteArray(Charsets.UTF_8))
+                }
             }
         }
 

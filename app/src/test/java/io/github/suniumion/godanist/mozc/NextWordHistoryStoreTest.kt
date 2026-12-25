@@ -65,4 +65,15 @@ class NextWordHistoryStoreTest {
         store.clear()
         assertTrue(store.predict("仕事", nowMs = t0 + 20 * dayMs).isEmpty())
     }
+
+    @Test
+    fun retainsUnsavedStateWhenDiskSaveFails() {
+        val directoryAsTarget = tempFolder.newFolder("not_a_file")
+        val store = NextWordHistoryStore(directoryAsTarget)
+
+        store.recordTransition("", "確認", "しました")
+        store.flushSync()
+
+        assertTrue(store.hasUnsavedChanges())
+    }
 }
