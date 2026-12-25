@@ -28,6 +28,8 @@ internal class ScaledImeContainer(context: Context) : ViewGroup(context) {
             }
         }
 
+    private var appliedScale: Float = 1f
+
     init {
         clipChildren = false
         clipToPadding = false
@@ -36,8 +38,19 @@ internal class ScaledImeContainer(context: Context) : ViewGroup(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val child = if (childCount > 0) getChildAt(0) else null
         val availableW = MeasureSpec.getSize(widthMeasureSpec)
-        val fullW = (if (unscaledWidthPx > 0) unscaledWidthPx else availableW).coerceAtLeast(1)
-        val s = contentScale
+        val hasBoundedWidth = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED && availableW > 0
+        val fullW = when {
+            unscaledWidthPx > 0 && contentScale < 1f -> unscaledWidthPx
+            hasBoundedWidth -> availableW
+            unscaledWidthPx > 0 -> unscaledWidthPx
+            else -> 1
+        }.coerceAtLeast(1)
+        val s = if (hasBoundedWidth && fullW * contentScale > availableW) {
+            (availableW.toFloat() / fullW.toFloat()).coerceIn(0.1f, 1f)
+        } else {
+            contentScale
+        }
+        appliedScale = s
         if (child == null) {
             setMeasuredDimension((fullW * s).roundToInt().coerceAtLeast(1), 0)
             return
@@ -59,7 +72,7 @@ internal class ScaledImeContainer(context: Context) : ViewGroup(context) {
         child.layout(0, 0, child.measuredWidth, child.measuredHeight)
         child.pivotX = 0f
         child.pivotY = 0f
-        child.scaleX = contentScale
-        child.scaleY = contentScale
+        child.scaleX = appliedScale
+        child.scaleY = appliedScale
     }
 }

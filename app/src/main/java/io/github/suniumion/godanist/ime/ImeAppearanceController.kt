@@ -138,31 +138,29 @@ internal class ImeAppearanceController {
         targets.clipboardView.historyRecordingEnabled = clipboardEnabled
 
         val oneHanded = prefs.oneHandedMode
-        val widthPx = context.resources.displayMetrics.widthPixels
+        val widthPx = targets.keyboardAreaFrame.width.takeIf { it > 0 }
+            ?: targets.rootContainer.width.takeIf { it > 0 }
+            ?: context.resources.displayMetrics.widthPixels
+        val metrics = computeOneHandedMetrics(
+            containerWidthPx = widthPx,
+            mode = oneHanded,
+            scalePercent = prefs.oneHandedScale,
+            minEmptyWidthPx = context.dp(40),
+            minShellWidthPx = context.dp(180),
+        )
         val shellLp = targets.scaledImeContainer.layoutParams as FrameLayout.LayoutParams
-        val effectiveScale: Float
-        val emptyWidth: Int
-
-        if (oneHanded == OneHandedMode.OFF) {
-            effectiveScale = 1f
-            emptyWidth = 0
-            shellLp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            shellLp.gravity = Gravity.BOTTOM
+        shellLp.width = metrics.shellWidthPx
+        shellLp.gravity = if (oneHanded == OneHandedMode.OFF) {
+            Gravity.BOTTOM
         } else {
-            val desiredScale = prefs.oneHandedScale / 100f
-            val rawShellWidth = (widthPx * desiredScale).toInt()
-            emptyWidth = (widthPx - rawShellWidth).coerceAtLeast(context.dp(40))
-            val shellWidth = (widthPx - emptyWidth).coerceAtLeast(context.dp(180))
-            effectiveScale = (shellWidth.toFloat() / widthPx.coerceAtLeast(1).toFloat()).coerceIn(0.5f, 1f)
-            shellLp.width = shellWidth
-            shellLp.gravity = Gravity.BOTTOM or if (oneHanded == OneHandedMode.LEFT) Gravity.START else Gravity.END
+            Gravity.BOTTOM or if (oneHanded == OneHandedMode.LEFT) Gravity.START else Gravity.END
         }
-        targets.scaledImeContainer.unscaledWidthPx = widthPx
-        targets.scaledImeContainer.contentScale = effectiveScale
+        targets.scaledImeContainer.unscaledWidthPx = metrics.unscaledWidthPx
+        targets.scaledImeContainer.contentScale = metrics.contentScale
         targets.scaledImeContainer.layoutParams = shellLp
         targets.oneHandedSidePanel.bind(
             mode = oneHanded,
-            emptyWidthPx = emptyWidth,
+            emptyWidthPx = metrics.emptyWidthPx,
             scalePercent = prefs.oneHandedScale,
             toolbarIconColor = palette.toolbarIcon,
         )
@@ -209,5 +207,45 @@ internal class ImeAppearanceController {
         val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val baseDp = if (isLandscape) 176 else 250
         return context.dp((baseDp * prefs.keyboardHeightScale / 100f).toInt())
+    }
+
+    internal data class OneHandedLayoutMetrics(
+        val unscaledWidthPx: Int,
+        val shellWidthPx: Int,
+        val emptyWidthPx: Int,
+        val contentScale: Float,
+    )
+
+    companion object {
+        internal fun computeOneHandedMetrics(
+            containerWidthPx: Int,
+            mode: OneHandedMode,
+            scalePercent: Int,
+            minEmptyWidthPx: Int,
+            minShellWidthPx: Int,
+        ): OneHandedLayoutMetrics {
+            if (mode == OneHandedMode.OFF || containerWidthPx <= 0) {
+                return OneHandedLayoutMetrics(
+                    unscaledWidthPx = 0,
+                    shellWidthPx = ViewGroup.LayoutParams.MATCH_PARENT,
+                    emptyWidthPx = 0,
+                    contentScale = 1f,
+                )
+            }
+            val desiredScale = scalePercent / 100f
+            val rawShellWidth = (containerWidthPx * desiredScale).toInt()
+            val maxEmpty = (containerWidthPx - minShellWidthPx).coerceAtLeast(0)
+            val emptyWidth = (containerWidthPx - rawShellWidth)
+                .coerceAtLeast(minEmptyWidthPx)
+                .coerceAtMost(maxEmpty)
+            val shellWidth = (containerWidthPx - emptyWidth).coerceAtLeast(1)
+            val effectiveScale = (shellWidth.toFloat() / containerWidthPx.toFloat()).coerceIn(0.5f, 1f)
+            return OneHandedLayoutMetrics(
+                unscaledWidthPx = containerWidthPx,
+                shellWidthPx = shellWidth,
+                emptyWidthPx = emptyWidth,
+                contentScale = effectiveScale,
+            )
+        }
     }
 }

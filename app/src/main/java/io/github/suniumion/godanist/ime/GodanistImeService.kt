@@ -252,6 +252,13 @@ class GodanistImeService : InputMethodService(),
         )
 
         keyboardAreaFrame = FrameLayout(this)
+        keyboardAreaFrame.addOnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val newWidth = right - left
+            val oldWidth = oldRight - oldLeft
+            if (newWidth > 0 && newWidth != oldWidth && prefs.oneHandedMode != OneHandedMode.OFF) {
+                view.post { applyAllPreferences() }
+            }
+        }
         imeShell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         candidateBar = createCandidateBar()
         keyboardContainer = FrameLayout(this)
