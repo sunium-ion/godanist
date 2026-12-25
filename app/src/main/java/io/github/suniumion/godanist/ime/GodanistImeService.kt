@@ -887,10 +887,15 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun commitSyntheticNwpCandidate(text: String) {
+        val beforeCommit = currentPrecedingText()
         recordCommittedToken(text)
         commitLiteralText(text, resetHistoryChain = false)
         if (layerController.isJapaneseMode && !isEffectiveIncognito()) {
-            val preceding = currentPrecedingText().ifEmpty { text }
+            val preceding = ImeEditorController.buildPrecedingTextAfterCommit(
+                beforeCommit = beforeCommit,
+                committedText = text,
+                afterCommitFromEditor = currentPrecedingText(),
+            )
             if (preceding.isNotEmpty()) {
                 mozc.requestNextWordPrediction(preceding)
             }

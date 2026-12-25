@@ -244,4 +244,32 @@ class ImeEditorControllerTest {
         assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("ae\u0301"))
         assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("a\r\n"))
     }
+
+    @Test
+    fun buildPrecedingTextAfterCommitHandlesLaggyAndSynchronousEditors() {
+        assertEquals(
+            "確認しました",
+            ImeEditorController.buildPrecedingTextAfterCommit("確認", "しました", "確認しました"),
+        )
+        assertEquals(
+            "確認しました",
+            ImeEditorController.buildPrecedingTextAfterCommit("確認", "しました", "確認"),
+        )
+        assertEquals(
+            "確認確認",
+            ImeEditorController.buildPrecedingTextAfterCommit("確認", "確認", "確認"),
+        )
+        assertEquals(
+            "確認確認",
+            ImeEditorController.buildPrecedingTextAfterCommit("確認", "確認", "確認確認"),
+        )
+        assertEquals(
+            "東京",
+            ImeEditorController.buildPrecedingTextAfterCommit("", "東京", ""),
+        )
+        assertEquals(
+            "あいうえ",
+            ImeEditorController.buildPrecedingTextAfterCommit("かき", "あいうえ", "かき", maxLength = 4),
+        )
+    }
 }

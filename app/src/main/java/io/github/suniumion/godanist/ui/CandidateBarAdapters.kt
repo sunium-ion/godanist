@@ -23,12 +23,22 @@ internal class SingleCandidateHolder(
     val textView: TextView,
     val divider: View,
     val density: Float,
+    val highlightDrawable: GradientDrawable,
 ) : RecyclerView.ViewHolder(view)
+
+internal class RowCellSlot(
+    val cell: LinearLayout,
+    val valueView: TextView,
+    val descView: TextView,
+    val divider: View,
+    val highlightDrawable: GradientDrawable,
+)
 
 internal class RowHolder(
     view: View,
     val rowLayout: LinearLayout,
     val density: Float,
+    val slots: MutableList<RowCellSlot> = ArrayList(),
 ) : RecyclerView.ViewHolder(view)
 
 internal class SingleRowCandidateAdapter(
@@ -74,7 +84,10 @@ internal class SingleRowCandidateAdapter(
         }
         container.addView(tv)
         container.addView(divider)
-        return SingleCandidateHolder(container, tv, divider, density)
+        val highlightDrawable = GradientDrawable().apply {
+            cornerRadius = 18f * density
+        }
+        return SingleCandidateHolder(container, tv, divider, density, highlightDrawable)
     }
 
     override fun onBindViewHolder(holder: SingleCandidateHolder, position: Int) {
@@ -83,7 +96,6 @@ internal class SingleRowCandidateAdapter(
         val focusedIndex = focusedIndexProvider()
         val palette = paletteProvider()
         val customTypeface = typefaceProvider()
-        val density = holder.density
         val isFocused = position == focusedIndex || (focusedIndex < 0 && position == 0)
 
         holder.textView.text = if (item.description.isNotEmpty()) {
@@ -100,10 +112,7 @@ internal class SingleRowCandidateAdapter(
         val baseTf = customTypeface ?: Typeface.SANS_SERIF
         holder.textView.typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
         holder.textView.background = if (isFocused) {
-            GradientDrawable().apply {
-                cornerRadius = 18f * density
-                setColor(palette.candidateHighlight)
-            }
+            holder.highlightDrawable.apply { setColor(palette.candidateHighlight) }
         } else {
             null
         }
@@ -158,68 +167,88 @@ internal class RowGroupedCandidateAdapter(
         val focusedIndex = focusedIndexProvider()
         val palette = paletteProvider()
         val customTypeface = typefaceProvider()
+        val baseTf = customTypeface ?: Typeface.SANS_SERIF
+        val boldTf = Typeface.create(baseTf, Typeface.BOLD)
 
-        rowLayout.removeAllViews()
-        rowLayout.setPadding(0, 0, 0, 0)
         val rowItems = packedRowsProvider()[position]
         val divW = dp(1).coerceAtLeast(1)
-        rowItems.forEachIndexed { idxInRow, cellSpec ->
-            val isFocused = cellSpec.index == focusedIndex || (focusedIndex < 0 && cellSpec.index == 0)
-            val cell = LinearLayout(rowLayout.context).apply {
+        val cornerRadiusPx = dp(8).toFloat()
+
+        while (holder.slots.size < rowItems.size) {
+            val ctx = rowLayout.context
+            val cell = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 setPadding(dp(4), dp(2), dp(4), dp(2))
-                layoutParams = LinearLayout.LayoutParams(
-                    cellSpec.widthPx,
-                    dp(30),
-                )
-                background = if (isFocused) {
-                    GradientDrawable().apply {
-                        cornerRadius = dp(8).toFloat()
-                        setColor(palette.candidateHighlight)
-                    }
-                } else {
-                    null
-                }
-                setOnClickListener { onCandidateClick(cellSpec.item) }
-                setOnLongClickListener {
-                    onCandidateLongClick(cellSpec.item)
-                    true
-                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(30))
             }
-            val tv = TextView(rowLayout.context).apply {
-                text = cellSpec.item.value
-                setTextColor(palette.text)
-                val baseTf = customTypeface ?: Typeface.SANS_SERIF
-                typeface = if (isFocused) Typeface.create(baseTf, Typeface.BOLD) else baseTf
+            val valueView = TextView(ctx).apply {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                textScaleX = cellSpec.textScaleX
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             }
-            cell.addView(tv)
-            if (cellSpec.item.description.isNotEmpty()) {
-                val desc = TextView(rowLayout.context).apply {
-                    text = cellSpec.item.description
-                    setTextColor(palette.subText)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    maxWidth = dp(72)
-                    setPadding(dp(3), dp(6), 0, 0)
-                }
-                cell.addView(desc)
+            val descView = TextView(ctx).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(72)
+                setPadding(dp(3), dp(6), 0, 0)
+            }
+            cell.addView(valueView)
+            cell.addView(descView)
+            val divider = View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(divW, dp(18))
             }
             rowLayout.addView(cell)
+            rowLayout.addView(divider)
+            val highlightDrawable = GradientDrawable().apply { cornerRadius = cornerRadiusPx }
+            holder.slots.add(RowCellSlot(cell, valueView, descView, divider, highlightDrawable))
+        }
 
-            if (idxInRow < rowItems.lastIndex) {
-                val vDiv = View(rowLayout.context).apply {
-                    setBackgroundColor(palette.candidateDivider)
-                    layoutParams = LinearLayout.LayoutParams(divW, dp(18))
-                }
-                rowLayout.addView(vDiv)
+        for (idxInRow in rowItems.indices) {
+            val cellSpec = rowItems[idxInRow]
+            val slot = holder.slots[idxInRow]
+            val isFocused = cellSpec.index == focusedIndex || (focusedIndex < 0 && cellSpec.index == 0)
+
+            slot.cell.isVisible = true
+            val lp = slot.cell.layoutParams as LinearLayout.LayoutParams
+            if (lp.width != cellSpec.widthPx) {
+                lp.width = cellSpec.widthPx
+                slot.cell.layoutParams = lp
             }
+            slot.cell.background = if (isFocused) {
+                slot.highlightDrawable.apply { setColor(palette.candidateHighlight) }
+            } else {
+                null
+            }
+            slot.cell.setOnClickListener { onCandidateClick(cellSpec.item) }
+            slot.cell.setOnLongClickListener {
+                onCandidateLongClick(cellSpec.item)
+                true
+            }
+
+            slot.valueView.text = cellSpec.item.value
+            slot.valueView.setTextColor(palette.text)
+            slot.valueView.typeface = if (isFocused) boldTf else baseTf
+            slot.valueView.textScaleX = cellSpec.textScaleX
+
+            if (cellSpec.item.description.isNotEmpty()) {
+                slot.descView.isVisible = true
+                slot.descView.text = cellSpec.item.description
+                slot.descView.setTextColor(palette.subText)
+            } else {
+                slot.descView.isVisible = false
+            }
+
+            slot.divider.setBackgroundColor(palette.candidateDivider)
+            slot.divider.isVisible = idxInRow < rowItems.lastIndex
+        }
+
+        for (i in rowItems.size until holder.slots.size) {
+            val slot = holder.slots[i]
+            slot.cell.isVisible = false
+            slot.divider.isVisible = false
         }
     }
 }

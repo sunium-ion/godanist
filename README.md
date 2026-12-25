@@ -73,7 +73,7 @@ bash tools/mozc/build_mozc_android.sh
 
 ```bash
 # ユニットテスト
-./gradlew :godan_keyboard:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest
 
 # Debug APK
 ./gradlew assembleDebug

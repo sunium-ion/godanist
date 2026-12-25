@@ -26,6 +26,19 @@ internal object ImeEditorController {
         return textBeforeCursor.dropLast(dropLen)
     }
 
+    fun buildPrecedingTextAfterCommit(
+        beforeCommit: String,
+        committedText: String,
+        afterCommitFromEditor: String,
+        maxLength: Int = 32,
+    ): String {
+        if (committedText.isEmpty()) return afterCommitFromEditor.takeLast(maxLength)
+        val editorReflected = afterCommitFromEditor.endsWith(committedText) &&
+            (afterCommitFromEditor != beforeCommit || beforeCommit.length >= maxLength)
+        val resolved = if (editorReflected) afterCommitFromEditor else beforeCommit + committedText
+        return resolved.takeLast(maxLength)
+    }
+
     fun containsJapaneseScript(text: String): Boolean {
         var i = 0
         while (i < text.length) {
