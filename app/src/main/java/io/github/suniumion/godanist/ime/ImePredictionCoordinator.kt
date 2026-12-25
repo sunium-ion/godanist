@@ -60,6 +60,13 @@ internal class ImePredictionCoordinator {
     fun shouldCollapseExpandedCandidates(snapshot: MozcUiSnapshot): Boolean =
         !snapshot.hasPreedit && !snapshot.committedText.isNullOrEmpty()
 
+    fun canDeleteCandidateFromHistory(item: MozcCandidateItem): Boolean = when {
+        item.isOtpCandidate -> false
+        item.isEnglishPrediction -> item.learnedHistoryKey != null
+        item.isSyntheticNwp -> item.learnedHistoryKey != null
+        else -> item.id >= 0
+    }
+
     fun enrichWithNextWordPredictions(
         snapshot: MozcUiSnapshot,
         precedingText: String,

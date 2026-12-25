@@ -1,5 +1,6 @@
 package io.github.suniumion.godanist.ime
 
+import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import org.junit.Assert.assertEquals
@@ -96,6 +97,47 @@ class ImePredictionCoordinatorTest {
         assertFalse(
             coordinator.shouldCollapseExpandedCandidates(
                 snapshot(hasPreedit = false, committedText = null, isNwpContext = true),
+            ),
+        )
+    }
+
+    @Test
+    fun canDeleteCandidateFromHistoryBlocksOtpBuiltInEnglishGeneralNwpAndNegativeMozcIds() {
+        val coordinator = ImePredictionCoordinator()
+
+        assertFalse(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -2000, value = "hello", isEnglishPrediction = true, learnedHistoryKey = null),
+            ),
+        )
+        assertTrue(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -2000, value = "hello", isEnglishPrediction = true, learnedHistoryKey = "hello"),
+            ),
+        )
+        assertFalse(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -3000, value = "123456", isOtpCandidate = true),
+            ),
+        )
+        assertFalse(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -1000, value = "です", isSyntheticNwp = true, learnedHistoryKey = null),
+            ),
+        )
+        assertTrue(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -1000, value = "天気", isSyntheticNwp = true, learnedHistoryKey = "今日"),
+            ),
+        )
+        assertTrue(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = 0, value = "東京"),
+            ),
+        )
+        assertFalse(
+            coordinator.canDeleteCandidateFromHistory(
+                MozcCandidateItem(id = -1, value = "ダミー"),
             ),
         )
     }

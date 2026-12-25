@@ -335,7 +335,7 @@ class GodanistImeService : InputMethodService(),
             }
         }
         onCandidateLongClick = { item ->
-            if (!item.isOtpCandidate && (!item.isSyntheticNwp || item.learnedHistoryKey != null)) {
+            if (predictionCoordinator.canDeleteCandidateFromHistory(item)) {
                 confirmDeleteLearnedCandidate(item)
             }
         }
@@ -1300,20 +1300,31 @@ class GodanistImeService : InputMethodService(),
 
     private fun confirmDeleteLearnedCandidate(item: MozcCandidateItem) {
         if (!::rootContainer.isInitialized) return
+        if (!predictionCoordinator.canDeleteCandidateFromHistory(item)) return
         deleteDialog.show(this, rootContainer, item) {
             val preceding = currentPrecedingText()
-            if (item.isEnglishPrediction && item.learnedHistoryKey != null && ::englishPredictor.isInitialized) {
-                englishPredictor.removeUsage(item.learnedHistoryKey)
-                updateEnglishPredictions()
-            } else if (!item.isSyntheticNwp) {
-                mozc.deleteCandidateFromHistory(item.id)
-                if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
-                    nextWordHistory.deleteValueForPreceding(preceding, item.value)
+            when {
+                item.isEnglishPrediction -> {
+                    val key = item.learnedHistoryKey
+                    if (key != null && ::englishPredictor.isInitialized) {
+                        englishPredictor.removeUsage(key)
+                        updateEnglishPredictions()
+                    }
                 }
-            } else if (item.learnedHistoryKey != null && ::nextWordHistory.isInitialized) {
-                nextWordHistory.deleteTransition(item.learnedHistoryKey, item.value)
-                if (preceding.isNotEmpty()) {
-                    mozc.requestNextWordPrediction(preceding)
+                item.isSyntheticNwp -> {
+                    val key = item.learnedHistoryKey
+                    if (key != null && ::nextWordHistory.isInitialized) {
+                        nextWordHistory.deleteTransition(key, item.value)
+                        if (preceding.isNotEmpty()) {
+                            mozc.requestNextWordPrediction(preceding)
+                        }
+                    }
+                }
+                !item.isOtpCandidate && item.id >= 0 -> {
+                    mozc.deleteCandidateFromHistory(item.id)
+                    if (::nextWordHistory.isInitialized && preceding.isNotEmpty()) {
+                        nextWordHistory.deleteValueForPreceding(preceding, item.value)
+                    }
                 }
             }
         }
