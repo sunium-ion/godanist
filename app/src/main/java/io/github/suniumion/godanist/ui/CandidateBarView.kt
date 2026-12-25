@@ -266,6 +266,9 @@ class CandidateBarView @JvmOverloads constructor(
     val hasCandidates: Boolean
         get() = items.isNotEmpty()
 
+    val currentCandidates: List<MozcCandidateItem>
+        get() = items
+
     fun setInlineSuggestions(views: List<View>) {
         if (views.size == currentInlineViews.size && views.indices.all { views[it] === currentInlineViews[it] }) {
             updateQuickMenuVisibility()

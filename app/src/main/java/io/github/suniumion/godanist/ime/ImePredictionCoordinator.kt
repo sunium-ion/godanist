@@ -57,6 +57,21 @@ internal class ImePredictionCoordinator {
         return listOf(otpItem) + items.filterNot { it.value == entry.code }
     }
 
+    fun refreshOtpInCandidates(
+        currentItems: List<MozcCandidateItem>,
+        otpAutoFillEnabled: Boolean,
+        hasPreedit: Boolean,
+        otpLabel: String = "認証コード",
+    ): List<MozcCandidateItem> {
+        val withoutOtp = currentItems.filterNot { it.isOtpCandidate }
+        return prependOtpIfAvailable(
+            items = withoutOtp,
+            otpAutoFillEnabled = otpAutoFillEnabled,
+            hasPreedit = hasPreedit,
+            otpLabel = otpLabel,
+        )
+    }
+
     fun shouldCollapseExpandedCandidates(snapshot: MozcUiSnapshot): Boolean =
         !snapshot.hasPreedit && !snapshot.committedText.isNullOrEmpty()
 

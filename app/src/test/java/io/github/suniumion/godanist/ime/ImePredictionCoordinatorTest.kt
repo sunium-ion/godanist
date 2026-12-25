@@ -3,6 +3,7 @@ package io.github.suniumion.godanist.ime
 import io.github.suniumion.godanist.mozc.MozcCandidateItem
 import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
+import io.github.suniumion.godanist.otp.OtpNotificationStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -140,5 +141,50 @@ class ImePredictionCoordinatorTest {
                 MozcCandidateItem(id = -1, value = "ダミー"),
             ),
         )
+    }
+
+    @Test
+    fun refreshOtpInCandidatesPreservesExistingNwpAcrossOfferUpdateAndConsume() {
+        val coordinator = ImePredictionCoordinator()
+        val nwpItems = listOf(
+            MozcCandidateItem(id = -1000, value = "しました", isSyntheticNwp = true, learnedHistoryKey = "確認"),
+            MozcCandidateItem(id = -1001, value = "します", isSyntheticNwp = true),
+        )
+
+        try {
+            OtpNotificationStore.offer(code = "123456", sourcePackage = "com.example.auth")
+            val withFirstOtp = coordinator.refreshOtpInCandidates(
+                currentItems = nwpItems,
+                otpAutoFillEnabled = true,
+                hasPreedit = false,
+            )
+            assertEquals(listOf("123456", "しました", "します"), withFirstOtp.map { it.value })
+            assertTrue(withFirstOtp.first().isOtpCandidate)
+
+            OtpNotificationStore.offer(code = "654321", sourcePackage = "com.example.auth")
+            val withUpdatedOtp = coordinator.refreshOtpInCandidates(
+                currentItems = withFirstOtp,
+                otpAutoFillEnabled = true,
+                hasPreedit = false,
+            )
+            assertEquals(listOf("654321", "しました", "します"), withUpdatedOtp.map { it.value })
+
+            val withOtpDisabled = coordinator.refreshOtpInCandidates(
+                currentItems = withUpdatedOtp,
+                otpAutoFillEnabled = false,
+                hasPreedit = false,
+            )
+            assertEquals(listOf("しました", "します"), withOtpDisabled.map { it.value })
+
+            OtpNotificationStore.consume()
+            val afterConsume = coordinator.refreshOtpInCandidates(
+                currentItems = withUpdatedOtp,
+                otpAutoFillEnabled = true,
+                hasPreedit = false,
+            )
+            assertEquals(listOf("しました", "します"), afterConsume.map { it.value })
+        } finally {
+            OtpNotificationStore.consume()
+        }
     }
 }

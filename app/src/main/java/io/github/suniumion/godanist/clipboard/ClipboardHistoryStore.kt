@@ -47,8 +47,8 @@ class ClipboardHistoryStore(
         if (!observing) {
             cm.addPrimaryClipChangedListener(clipListener)
             observing = true
+            syncFromSystemClipboard()
         }
-        syncFromSystemClipboard()
     }
 
     fun stopObserving() {

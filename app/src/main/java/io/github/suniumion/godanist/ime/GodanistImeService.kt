@@ -164,11 +164,20 @@ class GodanistImeService : InputMethodService(),
     )
 
     private val otpStoreListener: () -> Unit = {
-        if (::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
+        if (isInputViewActive && ::candidateBar.isInitialized && !editorSync.hasPreeditInEditor) {
             if (isEnglishTextLayer()) {
                 updateEnglishPredictions()
             } else {
-                candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+                val current = candidateBar.currentCandidates
+                val updated = predictionCoordinator.refreshOtpInCandidates(
+                    currentItems = current,
+                    otpAutoFillEnabled = isOtpAllowed(),
+                    hasPreedit = editorSync.hasPreeditInEditor,
+                    otpLabel = getString(R.string.candidate_otp_label),
+                )
+                if (updated != current) {
+                    candidateBar.submitCandidates(updated, focusedIndex = -1)
+                }
             }
         }
     }
@@ -577,7 +586,6 @@ class GodanistImeService : InputMethodService(),
         mozc.resetContext()
 
         applyEnterActionToKeyboards(EnterAction.fromEditorInfo(info))
-        clipboardStore.syncFromSystemClipboard()
         refreshClipboardInlineSuggestions()
 
         val numberMode = NumberPadMode.fromInputType(info?.inputType ?: 0)
@@ -622,9 +630,6 @@ class GodanistImeService : InputMethodService(),
         super.onWindowShown()
         isInputViewActive = true
         syncIncognitoState()
-        if (::clipboardStore.isInitialized && !isEffectiveIncognito()) {
-            clipboardStore.syncFromSystemClipboard()
-        }
         refreshClipboardInlineSuggestions()
         if (::candidateBar.isInitialized && ::keyboardContainer.isInitialized) {
             if (!layerController.isOverlayLayer() && !candidateBar.isVisible) {
