@@ -231,4 +231,17 @@ class ImeEditorControllerTest {
         assertEquals("", ImeEditorController.extractPrecedingTextBeforePreedit("あ", 2))
         assertEquals("東京", ImeEditorController.extractPrecedingTextBeforePreedit("東京", 0))
     }
+
+    @Test
+    fun computeBackspaceDeleteLengthPreservesSurrogatePairsAndGraphemeClusters() {
+        assertEquals(1, ImeEditorController.computeBackspaceDeleteLength(null))
+        assertEquals(1, ImeEditorController.computeBackspaceDeleteLength(""))
+        assertEquals(1, ImeEditorController.computeBackspaceDeleteLength("abc"))
+        assertEquals(1, ImeEditorController.computeBackspaceDeleteLength("あいう"))
+        assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("a\uD83D\uDE00"))
+        assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("\uD83D\uDE00\uD83D\uDE01"))
+        assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("a\u2764\uFE0F"))
+        assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("ae\u0301"))
+        assertEquals(2, ImeEditorController.computeBackspaceDeleteLength("a\r\n"))
+    }
 }

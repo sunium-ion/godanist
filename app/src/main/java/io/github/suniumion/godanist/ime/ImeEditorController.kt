@@ -149,6 +149,23 @@ internal object ImeEditorController {
         }
     }
 
+    internal fun computeBackspaceDeleteLength(textBeforeCursor: CharSequence?): Int {
+        if (textBeforeCursor.isNullOrEmpty()) return 1
+        val s = textBeforeCursor.toString()
+        val it = BreakIterator.getCharacterInstance()
+        it.setText(s)
+        val prev = it.preceding(s.length)
+        var deleteLen = if (prev == BreakIterator.DONE) 1 else (s.length - prev).coerceAtLeast(1)
+        val cutIndex = s.length - deleteLen
+        if (cutIndex > 0 &&
+            Character.isHighSurrogate(s[cutIndex - 1]) &&
+            Character.isLowSurrogate(s[cutIndex])
+        ) {
+            deleteLen += 1
+        }
+        return deleteLen.coerceAtMost(s.length)
+    }
+
     fun performBackspace(ic: InputConnection, editorSync: ImeEditorSync) {
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
@@ -156,8 +173,9 @@ internal object ImeEditorController {
             editorSync.recordLiteralCommit(0)
             return
         }
-        ic.deleteSurroundingText(1, 0)
-        editorSync.recordLiteralBackspace(1)
+        val deleteLen = computeBackspaceDeleteLength(ic.getTextBeforeCursor(32, 0))
+        ic.deleteSurroundingText(deleteLen, 0)
+        editorSync.recordLiteralBackspace(deleteLen)
     }
 
     fun performEnter(ic: InputConnection, info: EditorInfo?, sendKey: (Int) -> Unit) {

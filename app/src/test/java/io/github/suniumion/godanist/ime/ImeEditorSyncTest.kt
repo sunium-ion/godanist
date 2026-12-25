@@ -80,7 +80,11 @@ class ImeEditorSyncTest {
 
         override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? = null
         override fun getCursorCapsMode(reqModes: Int): Int = 0
-        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = ""
+        override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence {
+            val end = minOf(selStart, selEnd).coerceIn(0, text.length)
+            val start = (end - n).coerceAtLeast(0)
+            return text.substring(start, end)
+        }
         override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
         override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean = false
         override fun setComposingRegion(start: Int, end: Int): Boolean = false
@@ -215,6 +219,28 @@ class ImeEditorSyncTest {
         assertEquals(
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET,
             sync.handleUpdateSelection(1, 1, -1, -1),
+        )
+    }
+
+    @Test
+    fun performBackspaceDeletesWholeSurrogatePairEmojiAndKeepsSyncAligned() {
+        val ic = RecordingInputConnection("a\uD83D\uDE00", selStart = 3, selEnd = 3)
+        val sync = ImeEditorSync().apply {
+            onStartInput(EditorInfo().apply { initialSelStart = 3; initialSelEnd = 3 })
+            syncSelection(3, 3)
+        }
+
+        ImeEditorController.performBackspace(ic, sync)
+
+        assertEquals("a", ic.text.toString())
+        assertEquals(listOf("deleteSurroundingText(2,0)"), ic.events)
+        assertEquals(
+            ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT,
+            sync.handleUpdateSelection(1, 1, -1, -1),
+        )
+        assertEquals(
+            ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET,
+            sync.handleUpdateSelection(0, 0, -1, -1),
         )
     }
 }
