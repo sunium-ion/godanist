@@ -171,4 +171,50 @@ class ImeEditorSyncTest {
             sync.handleUpdateSelection(5, 5, 3, 5),
         )
     }
+
+    @Test
+    fun replacePrefixAndCommitIncrementsInFlightCountOnceSoNextCursorMoveIsNotIgnored() {
+        val ic = RecordingInputConnection("hel", selStart = 3, selEnd = 3)
+        val sync = ImeEditorSync().apply {
+            onStartInput(EditorInfo().apply { initialSelStart = 3; initialSelEnd = 3 })
+            syncSelection(3, 3)
+        }
+
+        ImeEditorController.replacePrefixAndCommit(ic, 3, "hello ", sync)
+
+        assertEquals("hello ", ic.text.toString())
+        assertEquals(
+            listOf("beginBatchEdit", "deleteSurroundingText(3,0)", "commitText(hello )", "endBatchEdit"),
+            ic.events,
+        )
+        assertEquals(
+            ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT,
+            sync.handleUpdateSelection(6, 6, -1, -1),
+        )
+        assertEquals(
+            ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET,
+            sync.handleUpdateSelection(2, 2, -1, -1),
+        )
+    }
+
+    @Test
+    fun singleCharBatchReplacementKeepsExpectedCursorPositionAligned() {
+        val ic = RecordingInputConnection("ab", selStart = 2, selEnd = 2)
+        val sync = ImeEditorSync().apply {
+            onStartInput(EditorInfo().apply { initialSelStart = 2; initialSelEnd = 2 })
+            syncSelection(2, 2)
+        }
+
+        ImeEditorController.replacePrefixAndCommit(ic, 1, "B", sync)
+
+        assertEquals("aB", ic.text.toString())
+        assertEquals(
+            ImeEditorSync.SelectionAction.IGNORED_SELF_EDIT,
+            sync.handleUpdateSelection(2, 2, -1, -1),
+        )
+        assertEquals(
+            ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET,
+            sync.handleUpdateSelection(1, 1, -1, -1),
+        )
+    }
 }

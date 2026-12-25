@@ -182,6 +182,24 @@ internal class ImeEditorSync {
         selfEditInFlightCount = (selfEditInFlightCount + 1).coerceAtMost(8)
     }
 
+    fun recordLiteralReplace(deletedCount: Int, committedLength: Int) {
+        val base = when {
+            editorCandStart >= 0 -> editorCandStart
+            editorSelStart >= 0 -> minOf(editorSelStart, editorSelEnd)
+            else -> -1
+        }
+        val afterDelete = if (base >= 0) (base - deletedCount.coerceAtLeast(0)).coerceAtLeast(0) else -1
+        val next = if (afterDelete >= 0) afterDelete + committedLength else -1
+        hasPreeditInEditor = false
+        currentPreeditLength = 0
+        setExpectedEditorState(next, next, -1, -1)
+        editorSelStart = expectedSelStart
+        editorSelEnd = expectedSelEnd
+        editorCandStart = -1
+        editorCandEnd = -1
+        selfEditInFlightCount = (selfEditInFlightCount + 1).coerceAtMost(8)
+    }
+
     enum class SelectionAction {
         IGNORED_SELF_EDIT,
         RESET_ACTIVE_COMPOSITION,

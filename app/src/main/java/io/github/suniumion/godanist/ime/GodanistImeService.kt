@@ -129,6 +129,8 @@ class GodanistImeService : InputMethodService(),
             override fun precedingTextIfStartingComposition(): String = this@GodanistImeService.precedingTextIfStartingComposition()
             override fun commitLiteralText(text: String, resetHistoryChain: Boolean) =
                 this@GodanistImeService.commitLiteralText(text, resetHistoryChain)
+            override fun replacePrecedingCharsAndCommit(deleteLength: Int, text: String, resetHistoryChain: Boolean) =
+                this@GodanistImeService.replacePrecedingCharsAndCommit(deleteLength, text, resetHistoryChain)
             override fun performEditorBackspace() = this@GodanistImeService.performEditorBackspace()
             override fun performEditorEnter() = this@GodanistImeService.performEditorEnter()
             override fun moveEditorCursor(delta: Int) = this@GodanistImeService.moveEditorCursor(delta)
@@ -889,6 +891,28 @@ class GodanistImeService : InputMethodService(),
             mozc.resetContext()
         }
         ImeEditorController.commitTextBatch(ic, text, editorSync)
+        setKeyboardsComposing(false)
+        setKeyboardsReconvertSelection(false)
+        if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())
+    }
+
+    private fun replacePrecedingCharsAndCommit(
+        deleteLength: Int,
+        text: String,
+        resetHistoryChain: Boolean = true,
+    ) {
+        val ic = activeInputConnection() ?: return
+        if (resetHistoryChain) {
+            resetTransientInputState()
+        }
+        if (editorSync.hasPreeditInEditor) {
+            ic.finishComposingText()
+            editorSync.clearComposingFlag()
+            mozc.revertAndReset()
+        } else {
+            mozc.resetContext()
+        }
+        ImeEditorController.replacePrefixAndCommit(ic, deleteLength, text, editorSync)
         setKeyboardsComposing(false)
         setKeyboardsReconvertSelection(false)
         if (::candidateBar.isInitialized) candidateBar.submitCandidates(emptyList())

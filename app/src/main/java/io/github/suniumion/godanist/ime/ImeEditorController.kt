@@ -129,14 +129,14 @@ internal object ImeEditorController {
         output: String,
         editorSync: ImeEditorSync,
     ) {
+        val deleted = prefixLength.coerceAtLeast(0)
         ic.beginBatchEdit()
         try {
-            if (prefixLength > 0) {
-                ic.deleteSurroundingText(prefixLength, 0)
-                editorSync.recordLiteralBackspace(prefixLength)
+            if (deleted > 0) {
+                ic.deleteSurroundingText(deleted, 0)
             }
             ic.commitText(output, 1)
-            editorSync.recordLiteralCommit(output.length)
+            editorSync.recordLiteralReplace(deleted, output.length)
         } finally {
             ic.endBatchEdit()
         }

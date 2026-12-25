@@ -28,6 +28,7 @@ internal interface ImeCommandHost {
     fun currentSpaceText(): String
     fun precedingTextIfStartingComposition(): String
     fun commitLiteralText(text: String, resetHistoryChain: Boolean = true)
+    fun replacePrecedingCharsAndCommit(deleteLength: Int, text: String, resetHistoryChain: Boolean = true)
     fun performEditorBackspace()
     fun performEditorEnter()
     fun moveEditorCursor(delta: Int)
@@ -196,8 +197,7 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
         }
         if (prev != null && (prev in 'a'..'z' || prev in 'A'..'Z')) {
             val toggled = if (prev.isLowerCase()) prev.uppercaseChar() else prev.lowercaseChar()
-            ic?.deleteSurroundingText(1, 0)
-            host.commitLiteralText(toggled.toString())
+            host.replacePrecedingCharsAndCommit(1, toggled.toString())
             host.updateEnglishPredictions()
         } else {
             host.cycleFlickShift()
@@ -259,15 +259,16 @@ internal class ImeCommandRouter(private val host: ImeCommandHost) {
     }
 
     fun applyKanaModifier(kind: KanaModifierKind) {
-        val lastChar = host.activeInputConnection()?.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
+        val ic = host.activeInputConnection() ?: return
+        if (!host.editorSync.hasPreeditInEditor && !ic.getSelectedText(0).isNullOrEmpty()) return
+        val lastChar = ic.getTextBeforeCursor(1, 0)?.toString()?.firstOrNull() ?: return
         val nextChar = KanaCharacterTransformer.transform(lastChar, kind) ?: return
         if (nextChar == lastChar) return
         if (host.editorSync.hasPreeditInEditor) {
             host.mozc.sendSpecialKey(SpecialKey.BACKSPACE, MozcUiSnapshot.FallbackAction.BACKSPACE)
             host.mozc.sendLiteralInJapaneseMode(nextChar.toString(), host.precedingTextIfStartingComposition())
         } else {
-            host.activeInputConnection()?.deleteSurroundingText(1, 0)
-            host.commitLiteralText(nextChar.toString())
+            host.replacePrecedingCharsAndCommit(1, nextChar.toString())
         }
     }
 }
