@@ -42,7 +42,10 @@ internal class KeyboardPreviewCarouselAdapter(
         val titleView: TextView,
         val badgeView: TextView,
         val previewContainer: ScaledPreviewContainer,
-    ) : RecyclerView.ViewHolder(card)
+    ) : RecyclerView.ViewHolder(card) {
+        var boundMode: Any? = null
+        var boundPreviewView: View? = null
+    }
 
     fun setOptions(nextOptions: List<Pair<Any, String>>, nextSelected: Any) {
         options = nextOptions
@@ -52,7 +55,19 @@ internal class KeyboardPreviewCarouselAdapter(
 
     fun updateSelection(next: Any) {
         selected = next
-        notifyDataSetChanged()
+        if (options.isNotEmpty()) {
+            notifyItemRangeChanged(0, options.size, PAYLOAD_SELECTION)
+        }
+    }
+
+    fun refreshAppearance(heightOnly: Boolean = false) {
+        if (options.isNotEmpty()) {
+            notifyItemRangeChanged(
+                0,
+                options.size,
+                if (heightOnly) PAYLOAD_HEIGHT else PAYLOAD_APPEARANCE,
+            )
+        }
     }
 
     override fun getItemCount(): Int = options.size
@@ -126,8 +141,72 @@ internal class KeyboardPreviewCarouselAdapter(
         return Holder(card, titleView, badgeView, previewContainer)
     }
 
+    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && holder.boundMode == options[position].first && holder.boundPreviewView != null) {
+            val (mode, label) = options[position]
+            val ctx = holder.card.context
+            if (payloads.all { it == PAYLOAD_HEIGHT }) {
+                val fullW = ctx.resources.displayMetrics.widthPixels
+                val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
+                holder.previewContainer.updateTargetSize(fullW, fullH)
+                return
+            }
+            if (payloads.all { it == PAYLOAD_SELECTION }) {
+                bindCardChrome(holder, mode, label)
+                return
+            }
+            bindCardChrome(holder, mode, label)
+            val fullW = ctx.resources.displayMetrics.widthPixels
+            val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
+            applyPreviewProperties(holder.boundPreviewView!!, mode, ctx)
+            holder.previewContainer.updateTargetSize(fullW, fullH)
+            return
+        }
+        onBindViewHolder(holder, position)
+    }
+
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val (mode, label) = options[position]
+        val ctx = holder.card.context
+        bindCardChrome(holder, mode, label)
+
+        val fullW = ctx.resources.displayMetrics.widthPixels
+        val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
+
+        val existing = holder.boundPreviewView
+        if (holder.boundMode == mode && existing != null) {
+            applyPreviewProperties(existing, mode, ctx)
+            holder.previewContainer.updateTargetSize(fullW, fullH)
+            return
+        }
+
+        val preview: View = when (mode) {
+            JapaneseKeyboardMode.GODAN -> GodanKeyboardView(ctx).apply { inputAllowed = { false } }
+            JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
+                this.mode = FlickKeyboardMode.JAPANESE
+                inputAllowed = { false }
+            }
+            JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {
+                this.mode = QwertyMode.ROMAJI_JAPANESE
+                inputAllowed = { false }
+            }
+            EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(ctx).apply {
+                this.mode = FlickKeyboardMode.ENGLISH
+                inputAllowed = { false }
+            }
+            EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(ctx).apply {
+                this.mode = QwertyMode.ENGLISH
+                inputAllowed = { false }
+            }
+            else -> QwertyKeyboardView(ctx).apply { inputAllowed = { false } }
+        }
+        applyPreviewProperties(preview, mode, ctx)
+        holder.boundMode = mode
+        holder.boundPreviewView = preview
+        holder.previewContainer.setTargetKeyboard(preview, fullW, fullH)
+    }
+
+    private fun bindCardChrome(holder: Holder, mode: Any, label: String) {
         val isSelected = mode == selected
         val ctx = holder.card.context
 
@@ -144,61 +223,53 @@ internal class KeyboardPreviewCarouselAdapter(
             ctx,
             if (isSelected) AppCompatR.attr.colorPrimary else MaterialR.attr.colorOutlineVariant,
         )
-
-        val palette = ThemePaletteResolver.resolve(ctx, prefs.themeMode)
-        val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
-        val fullW = ctx.resources.displayMetrics.widthPixels
-        val fullH = SettingsUi.dp(ctx, (242 * prefs.keyboardHeightScale / 100f).toInt())
-
-        val preview: View = when (mode) {
-            JapaneseKeyboardMode.GODAN -> GodanKeyboardView(ctx).apply {
-                setPalette(palette)
-                setKeyboardFont(font)
-                layoutStyle = prefs.godanLayoutStyle
-                showDirectionalHints = prefs.showFlickGuide
-                showKeyBorders = prefs.showKeyBorders
-                useHalfWidthSpace = prefs.useHalfWidthSpace
-                inputAllowed = { false }
-            }
-            JapaneseKeyboardMode.JAPANESE_FLICK -> FlickKeyboardView(ctx).apply {
-                setPalette(palette)
-                setKeyboardFont(font)
-                this.mode = FlickKeyboardMode.JAPANESE
-                showFlickGuide = prefs.showFlickGuide
-                showKeyBorders = prefs.showKeyBorders
-                useHalfWidthSpace = prefs.useHalfWidthSpace
-                inputAllowed = { false }
-            }
-            JapaneseKeyboardMode.ROMAJI_QWERTY -> QwertyKeyboardView(ctx).apply {
-                setPalette(palette)
-                setKeyboardFont(font)
-                this.mode = QwertyMode.ROMAJI_JAPANESE
-                showNumberRow = prefs.showQwertyNumberRow
-                showKeyBorders = prefs.showKeyBorders
-                inputAllowed = { false }
-            }
-            EnglishKeyboardMode.FLICK_12KEY -> FlickKeyboardView(ctx).apply {
-                setPalette(palette)
-                setKeyboardFont(font)
-                this.mode = FlickKeyboardMode.ENGLISH
-                showFlickGuide = prefs.showFlickGuide
-                showKeyBorders = prefs.showKeyBorders
-                inputAllowed = { false }
-            }
-            EnglishKeyboardMode.QWERTY -> QwertyKeyboardView(ctx).apply {
-                setPalette(palette)
-                setKeyboardFont(font)
-                this.mode = QwertyMode.ENGLISH
-                showNumberRow = prefs.showQwertyNumberRow
-                showKeyBorders = prefs.showKeyBorders
-                inputAllowed = { false }
-            }
-            else -> QwertyKeyboardView(ctx).apply { inputAllowed = { false } }
-        }
-        holder.previewContainer.setTargetKeyboard(preview, fullW, fullH)
         holder.card.setOnClickListener {
             if (mode != selected) onSelect(mode)
         }
+    }
+
+    private fun applyPreviewProperties(preview: View, mode: Any, ctx: Context) {
+        val palette = ThemePaletteResolver.resolve(ctx, prefs.themeMode)
+        val font = KeyboardFontResolver.resolve(ctx, prefs.keyboardFont)
+        when (preview) {
+            is GodanKeyboardView -> {
+                preview.setPalette(palette)
+                preview.setKeyboardFont(font)
+                preview.layoutStyle = prefs.godanLayoutStyle
+                preview.showDirectionalHints = prefs.showFlickGuide
+                preview.showKeyBorders = prefs.showKeyBorders
+                preview.useHalfWidthSpace = prefs.useHalfWidthSpace
+            }
+            is FlickKeyboardView -> {
+                preview.setPalette(palette)
+                preview.setKeyboardFont(font)
+                preview.mode = if (mode == EnglishKeyboardMode.FLICK_12KEY) {
+                    FlickKeyboardMode.ENGLISH
+                } else {
+                    FlickKeyboardMode.JAPANESE
+                }
+                preview.showFlickGuide = prefs.showFlickGuide
+                preview.showKeyBorders = prefs.showKeyBorders
+                preview.useHalfWidthSpace = prefs.useHalfWidthSpace
+            }
+            is QwertyKeyboardView -> {
+                preview.setPalette(palette)
+                preview.setKeyboardFont(font)
+                preview.mode = if (mode == JapaneseKeyboardMode.ROMAJI_QWERTY) {
+                    QwertyMode.ROMAJI_JAPANESE
+                } else {
+                    QwertyMode.ENGLISH
+                }
+                preview.showNumberRow = prefs.showQwertyNumberRow
+                preview.showKeyBorders = prefs.showKeyBorders
+            }
+        }
+    }
+
+    companion object {
+        private const val PAYLOAD_APPEARANCE = "appearance"
+        private const val PAYLOAD_HEIGHT = "height"
+        private const val PAYLOAD_SELECTION = "selection"
     }
 }
 
@@ -211,6 +282,22 @@ internal class ScaledPreviewContainer(context: Context) : FrameLayout(context) {
         targetW = fullWidthPx.coerceAtLeast(1)
         targetH = fullHeightPx.coerceAtLeast(1)
         addView(view, LayoutParams(targetW, targetH))
+        requestLayout()
+    }
+
+    fun updateTargetSize(fullWidthPx: Int, fullHeightPx: Int) {
+        val nextW = fullWidthPx.coerceAtLeast(1)
+        val nextH = fullHeightPx.coerceAtLeast(1)
+        if (targetW == nextW && targetH == nextH) return
+        targetW = nextW
+        targetH = nextH
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val lp = child.layoutParams
+            lp.width = targetW
+            lp.height = targetH
+            child.layoutParams = lp
+        }
         requestLayout()
     }
 

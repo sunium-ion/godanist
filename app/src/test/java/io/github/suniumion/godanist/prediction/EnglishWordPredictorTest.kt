@@ -43,7 +43,13 @@ class EnglishWordPredictorTest {
     fun correctsSingleTypoWhenPrefixMatchesAreSparse() {
         val predictor = EnglishWordPredictor(sampleDict)
         assertTrue(predictor.predict("teh").any { it.word == "the" })
+        assertTrue(predictor.predict("ehllo").any { it.word == "hello" })
+        assertTrue(predictor.predict("jello").any { it.word == "hello" })
+        assertTrue(predictor.predict("ello").any { it.word == "hello" })
+        assertTrue(predictor.predict("xhello").any { it.word == "hello" })
         assertTrue(predictor.predict("recieve").any { it.word == "receive" })
+        assertTrue(predictor.predict("helo").any { it.word == "hello" })
+        assertTrue(predictor.predict("helllo").any { it.word == "hello" })
     }
 
     @Test

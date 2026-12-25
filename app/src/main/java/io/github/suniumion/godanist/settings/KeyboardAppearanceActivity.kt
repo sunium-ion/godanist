@@ -258,36 +258,36 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             }
             PreferencesRepository.KEY_GODAN_LAYOUT_STYLE -> {
                 refreshPerKeyboardOptions()
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_QWERTY_NUMBER_ROW -> {
                 val checked = prefs.showQwertyNumberRow
                 numberRowSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_THEME_MODE -> {
                 refreshThemeSelection()
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_KEYBOARD_FONT -> {
                 refreshFontSelection()
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_KEY_BORDERS -> {
                 val checked = prefs.showKeyBorders
                 bordersSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_FLICK_GUIDE -> {
                 val checked = prefs.showFlickGuide
                 flickGuideSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
             }
             PreferencesRepository.KEY_TWO_ROW_CANDIDATES -> {
                 val checked = prefs.twoRowCandidates
                 twoRowSwitch?.let { if (it.isChecked != checked) it.isChecked = checked }
             }
-            PreferencesRepository.KEY_HEIGHT_SCALE -> carouselAdapter.notifyDataSetChanged()
+            PreferencesRepository.KEY_HEIGHT_SCALE -> carouselAdapter.refreshAppearance(heightOnly = true)
         }
     }
 
@@ -380,7 +380,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
             .setSingleChoiceItems(items, checked) { dialog, which ->
                 prefs.godanLayoutStyle = if (which == 1) GodanLayoutStyle.ORIGINAL else GodanLayoutStyle.PLUS
                 refreshPerKeyboardOptions()
-                carouselAdapter.notifyDataSetChanged()
+                carouselAdapter.refreshAppearance()
                 dialog.dismiss()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -422,7 +422,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                 setOnClickListener {
                     prefs.themeMode = mode
                     refreshThemeSelection()
-                    carouselAdapter.notifyDataSetChanged()
+                    carouselAdapter.refreshAppearance()
                 }
             }
             val inner = LinearLayout(this).apply {
@@ -504,7 +504,7 @@ class KeyboardAppearanceActivity : AppCompatActivity(), SharedPreferences.OnShar
                 setOnClickListener {
                     prefs.keyboardFont = font
                     refreshFontSelection()
-                    carouselAdapter.notifyDataSetChanged()
+                    carouselAdapter.refreshAppearance()
                 }
             }
             val tv = TextView(this).apply {

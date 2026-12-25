@@ -80,7 +80,7 @@ class GodanistImeService : InputMethodService(),
     private lateinit var mozc: MozcSessionManager
     private lateinit var nextWordHistory: NextWordHistoryStore
     private lateinit var clipboardStore: ClipboardHistoryStore
-    private lateinit var englishPredictor: EnglishWordPredictor
+    private var englishPredictor: EnglishWordPredictor? = null
 
     private lateinit var rootContainer: LinearLayout
     private lateinit var keyboardAreaFrame: FrameLayout
@@ -112,6 +112,7 @@ class GodanistImeService : InputMethodService(),
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isTemporaryIncognito: Boolean = false
     private var isInputViewActive: Boolean = false
+    private var isServiceDestroyed: Boolean = false
 
     private val commandRouter = ImeCommandRouter(
         object : ImeCommandHost {
@@ -194,7 +195,13 @@ class GodanistImeService : InputMethodService(),
         prefs.prefs.registerOnSharedPreferenceChangeListener(this)
         OtpNotificationStore.addListener(otpStoreListener)
         nextWordHistory = NextWordHistoryStore.getInstance(this)
-        englishPredictor = EnglishWordPredictor.fromAssets(this)
+        EnglishWordPredictor.loadAsync(this) { predictor ->
+            if (isServiceDestroyed) return@loadAsync
+            englishPredictor = predictor
+            if (isInputViewActive && isEnglishTextLayer()) {
+                updateEnglishPredictions()
+            }
+        }
         clipboardStore = ClipboardHistoryStore(
             getSharedPreferences(ClipboardHistoryStore.PREFS_NAME, MODE_PRIVATE),
         ).apply {
@@ -785,9 +792,7 @@ class GodanistImeService : InputMethodService(),
             }
             syncIncognitoState()
         } else if (key == PreferencesRepository.KEY_LEARNING_CLEARED_AT) {
-            if (::englishPredictor.isInitialized) {
-                englishPredictor.reloadHistory()
-            }
+            englishPredictor?.reloadHistory()
             if (::symbolView.isInitialized) {
                 symbolView.clearHistory()
             }
@@ -808,6 +813,7 @@ class GodanistImeService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        isServiceDestroyed = true
         isInputViewActive = false
         deleteDialog.dismiss()
         cancelAllKeyboardInputs()
@@ -828,7 +834,7 @@ class GodanistImeService : InputMethodService(),
         if (!prefs.learningEnabled || isEffectiveIncognito()) return
         val completed = currentEnglishTrailingWord()
         if (completed.length >= 2) {
-            englishPredictor.recordUsage(completed)
+            englishPredictor?.recordUsage(completed)
         }
     }
 
@@ -1319,8 +1325,9 @@ class GodanistImeService : InputMethodService(),
             when {
                 item.isEnglishPrediction -> {
                     val key = item.learnedHistoryKey
-                    if (key != null && ::englishPredictor.isInitialized) {
-                        englishPredictor.removeUsage(key)
+                    val predictor = englishPredictor
+                    if (key != null && predictor != null) {
+                        predictor.removeUsage(key)
                         updateEnglishPredictions()
                     }
                 }
@@ -1349,14 +1356,15 @@ class GodanistImeService : InputMethodService(),
     }
 
     private fun updateEnglishPredictions() {
-        if (!::candidateBar.isInitialized || !::englishPredictor.isInitialized) return
+        val predictor = englishPredictor
+        if (!::candidateBar.isInitialized || predictor == null) return
         if (!isEnglishTextLayer()) {
             candidateBar.submitCandidates(emptyList())
             return
         }
         val ic = activeInputConnection() ?: return
         val items = predictionCoordinator.computeEnglishCandidates(
-            englishPredictor = englishPredictor,
+            englishPredictor = predictor,
             ic = ic,
             useHistory = prefs.learningEnabled && !isEffectiveIncognito(),
             otpAutoFillEnabled = isOtpAllowed(),
@@ -1393,7 +1401,7 @@ class GodanistImeService : InputMethodService(),
 
         ImeEditorController.replacePrefixAndCommit(ic, prefix.length, output, editorSync)
         if (prefs.learningEnabled && !isEffectiveIncognito()) {
-            englishPredictor.recordUsage(word)
+            englishPredictor?.recordUsage(word)
         }
         if (::candidateBar.isInitialized) {
             candidateBar.submitCandidates(emptyList())

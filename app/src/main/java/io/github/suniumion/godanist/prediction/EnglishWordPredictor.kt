@@ -2,8 +2,11 @@ package io.github.suniumion.godanist.prediction
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.io.InputStream
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 data class EnglishPrediction(
@@ -26,6 +29,8 @@ class EnglishWordPredictor(
 
     private val entries: List<DictEntry>
     private val byFirstChar: Map<Char, List<DictEntry>>
+    private val byLengthAndFirstChar: Map<Int, Map<Char, List<DictEntry>>>
+    private val byLengthAndSecondChar: Map<Int, Map<Char, List<DictEntry>>>
     private val historyCounts = LinkedHashMap<String, Int>()
 
     init {
@@ -47,6 +52,14 @@ class EnglishWordPredictor(
         }
         entries = list
         byFirstChar = list.groupBy { it.stripped.firstOrNull() ?: '\u0000' }
+        byLengthAndFirstChar = list
+            .filter { it.stripped.isNotEmpty() }
+            .groupBy { it.stripped.length }
+            .mapValues { (_, group) -> group.groupBy { it.stripped[0] } }
+        byLengthAndSecondChar = list
+            .filter { it.stripped.length >= 2 }
+            .groupBy { it.stripped.length }
+            .mapValues { (_, group) -> group.groupBy { it.stripped[1] } }
         loadHistory()
     }
 
@@ -98,14 +111,31 @@ class EnglishWordPredictor(
 
         // 3. Lightweight 1-edit typo fallback when prefix matches are sparse
         if (scored.size < 3 && strippedPrefix.length >= 3) {
-            for (entry in entries) {
-                if (abs(entry.stripped.length - strippedPrefix.length) > 1) continue
-                if (entry.stripped == strippedPrefix) continue
-                if (isEditDistanceOne(strippedPrefix, entry.stripped)) {
-                    val formatted = applyCasing(entry.canonical, casingMode)
-                    if (emitted.add(formatted.lowercase())) {
-                        val score = (entry.baseRankScore / 4).toLong().coerceAtLeast(1L)
-                        scored += EnglishPrediction(formatted, fromHistory = false) to score
+            val c0 = strippedPrefix[0]
+            val c1 = strippedPrefix[1]
+            val checkedStripped = HashSet<String>()
+            val minLen = (strippedPrefix.length - 1).coerceAtLeast(1)
+            val maxLen = strippedPrefix.length + 1
+            for (len in minLen..maxLen) {
+                val firstBuckets = byLengthAndFirstChar[len]
+                val secondBuckets = byLengthAndSecondChar[len]
+                val candidateLists = arrayOf(
+                    firstBuckets?.get(c0),
+                    firstBuckets?.get(c1),
+                    secondBuckets?.get(c0),
+                    secondBuckets?.get(c1),
+                )
+                for (bucketList in candidateLists) {
+                    if (bucketList == null) continue
+                    for (entry in bucketList) {
+                        if (entry.stripped == strippedPrefix || !checkedStripped.add(entry.stripped)) continue
+                        if (isEditDistanceOne(strippedPrefix, entry.stripped)) {
+                            val formatted = applyCasing(entry.canonical, casingMode)
+                            if (emitted.add(formatted.lowercase())) {
+                                val score = (entry.baseRankScore / 4).toLong().coerceAtLeast(1L)
+                                scored += EnglishPrediction(formatted, fromHistory = false) to score
+                            }
+                        }
                     }
                 }
             }
@@ -250,6 +280,22 @@ class EnglishWordPredictor(
         private const val KEY_HISTORY = "en_word_history_v1"
         private const val DEFAULT_MAX_HISTORY = 500
         private const val ASSET_FILE = "en_words.txt"
+
+        private val loadExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "english-dict-load").apply { isDaemon = true }
+        }
+
+        fun loadAsync(
+            context: Context,
+            onLoaded: (EnglishWordPredictor) -> Unit,
+        ) {
+            val appContext = context.applicationContext
+            val mainHandler = Handler(Looper.getMainLooper())
+            loadExecutor.execute {
+                val predictor = fromAssets(appContext)
+                mainHandler.post { onLoaded(predictor) }
+            }
+        }
 
         fun fromAssets(context: Context): EnglishWordPredictor {
             val words = runCatching {
