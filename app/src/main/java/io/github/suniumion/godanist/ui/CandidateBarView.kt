@@ -387,12 +387,18 @@ class CandidateBarView @JvmOverloads constructor(
         inlineScrollView.scrollTo(0, 0)
     }
 
-    fun submitCandidates(candidates: List<MozcCandidateItem>, focusedIndex: Int = -1) {
+    fun submitCandidates(
+        candidates: List<MozcCandidateItem>,
+        focusedIndex: Int = -1,
+        collapseIfExpanded: Boolean = false,
+    ) {
         val hadCandidates = this.items.isNotEmpty()
         this.items = candidates
         this.focusedIndex = focusedIndex
-        if (candidates.isEmpty() && candidatesExpanded) {
-            setExpanded(false)
+        val shouldCollapse = (candidates.isEmpty() || collapseIfExpanded) && candidatesExpanded
+        if (shouldCollapse) {
+            candidatesExpanded = false
+            updateExpandButtonVisual(expanded = false)
         }
         expandBtn.isVisible = candidates.isNotEmpty()
         updateQuickMenuVisibility()
@@ -416,6 +422,9 @@ class CandidateBarView @JvmOverloads constructor(
         }
 
         val nowHasCandidates = candidates.isNotEmpty()
+        if (shouldCollapse) {
+            onExpandChanged(false)
+        }
         if (hadCandidates != nowHasCandidates) {
             onHasCandidatesChanged(nowHasCandidates)
         }
@@ -424,12 +433,7 @@ class CandidateBarView @JvmOverloads constructor(
     fun setExpanded(expanded: Boolean) {
         if (candidatesExpanded == expanded) return
         candidatesExpanded = expanded
-        expandBtn.setImageResource(
-            if (expanded) R.drawable.ic_expand_less_24 else R.drawable.ic_expand_more_24,
-        )
-        expandBtn.contentDescription = context.getString(
-            if (expanded) R.string.candidate_collapse else R.string.candidate_expand,
-        )
+        updateExpandButtonVisual(expanded)
         updateLayoutManagerIfNeeded()
         if (activeLayoutMode != LayoutMode.SINGLE_ROW) {
             rebuildRows()
@@ -438,6 +442,15 @@ class CandidateBarView @JvmOverloads constructor(
             singleRowAdapter.notifyDataSetChanged()
         }
         onExpandChanged(expanded)
+    }
+
+    private fun updateExpandButtonVisual(expanded: Boolean) {
+        expandBtn.setImageResource(
+            if (expanded) R.drawable.ic_expand_less_24 else R.drawable.ic_expand_more_24,
+        )
+        expandBtn.contentDescription = context.getString(
+            if (expanded) R.string.candidate_collapse else R.string.candidate_expand,
+        )
     }
 
     val isExpanded: Boolean

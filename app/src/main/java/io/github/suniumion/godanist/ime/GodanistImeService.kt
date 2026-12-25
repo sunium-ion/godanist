@@ -585,12 +585,19 @@ class GodanistImeService : InputMethodService(),
         } else {
             syncLayerWithLanguageMode()
         }
+        if (::candidateBar.isInitialized) {
+            candidateBar.setExpanded(false)
+        }
         applyAllPreferences()
         if (::candidateBar.isInitialized) {
             if (isEnglishTextLayer()) {
                 updateEnglishPredictions()
             } else {
-                candidateBar.submitCandidates(prependOtpCandidateIfAvailable(emptyList()), focusedIndex = -1)
+                candidateBar.submitCandidates(
+                    prependOtpCandidateIfAvailable(emptyList()),
+                    focusedIndex = -1,
+                    collapseIfExpanded = true,
+                )
             }
             if (inlineAutofill.pendingViews.isNotEmpty()) {
                 candidateBar.setInlineSuggestions(inlineAutofill.pendingViews)
@@ -712,6 +719,9 @@ class GodanistImeService : InputMethodService(),
             }
             ImeEditorSync.SelectionAction.REQUEST_NWP_IF_AT_CARET -> {
                 predictionCoordinator.resetChain()
+                if (::candidateBar.isInitialized && candidateBar.isExpanded) {
+                    candidateBar.setExpanded(false)
+                }
                 if (layerController.activeLayer != ActiveLayer.NUMBER && layerController.isJapaneseMode && !isEffectiveIncognito()) {
                     val preceding = currentPrecedingText()
                     if (preceding.isNotEmpty()) {
@@ -811,7 +821,11 @@ class GodanistImeService : InputMethodService(),
                 learningEnabled = prefs.learningEnabled,
             )
             val candidates = prependOtpCandidateIfAvailable(enriched)
-            candidateBar.submitCandidates(candidates, snapshot.focusedCandidateIndex)
+            candidateBar.submitCandidates(
+                candidates = candidates,
+                focusedIndex = snapshot.focusedCandidateIndex,
+                collapseIfExpanded = predictionCoordinator.shouldCollapseExpandedCandidates(snapshot),
+            )
         }
 
         when (snapshot.unconsumedFallbackAction) {

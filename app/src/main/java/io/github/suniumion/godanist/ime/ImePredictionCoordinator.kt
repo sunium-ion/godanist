@@ -57,6 +57,9 @@ internal class ImePredictionCoordinator {
         return listOf(otpItem) + items.filterNot { it.value == entry.code }
     }
 
+    fun shouldCollapseExpandedCandidates(snapshot: MozcUiSnapshot): Boolean =
+        !snapshot.hasPreedit && !snapshot.committedText.isNullOrEmpty()
+
     fun enrichWithNextWordPredictions(
         snapshot: MozcUiSnapshot,
         precedingText: String,

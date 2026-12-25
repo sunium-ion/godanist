@@ -1,7 +1,9 @@
 package io.github.suniumion.godanist.ime
 
+import io.github.suniumion.godanist.mozc.MozcUiSnapshot
 import io.github.suniumion.godanist.mozc.NextWordHistoryStore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,5 +49,54 @@ class ImePredictionCoordinatorTest {
         coordinator.recordCommittedToken("駅", store, canLearnJapanese = true)
 
         assertTrue(store.predict("東京").isEmpty())
+    }
+
+    @Test
+    fun shouldCollapseExpandedCandidatesOnlyAfterCommitCompletesWithoutPreedit() {
+        val coordinator = ImePredictionCoordinator()
+
+        fun snapshot(
+            hasPreedit: Boolean,
+            committedText: String?,
+            isNwpContext: Boolean = false,
+        ) = MozcUiSnapshot(
+            consumed = true,
+            preeditText = if (hasPreedit) "変換中" else null,
+            rawPreedit = if (hasPreedit) "変換中" else "",
+            hasPreedit = hasPreedit,
+            pendingTailAscii = "",
+            committedText = committedText,
+            deletePrecedingLength = 0,
+            candidates = emptyList(),
+            focusedCandidateIndex = -1,
+            isZeroQuery = !hasPreedit,
+            isNwpContext = isNwpContext,
+        )
+
+        assertTrue(
+            coordinator.shouldCollapseExpandedCandidates(
+                snapshot(hasPreedit = false, committedText = "今日", isNwpContext = true),
+            ),
+        )
+        assertTrue(
+            coordinator.shouldCollapseExpandedCandidates(
+                snapshot(hasPreedit = false, committedText = "です", isNwpContext = true),
+            ),
+        )
+        assertFalse(
+            coordinator.shouldCollapseExpandedCandidates(
+                snapshot(hasPreedit = true, committedText = null),
+            ),
+        )
+        assertFalse(
+            coordinator.shouldCollapseExpandedCandidates(
+                snapshot(hasPreedit = true, committedText = "今日"),
+            ),
+        )
+        assertFalse(
+            coordinator.shouldCollapseExpandedCandidates(
+                snapshot(hasPreedit = false, committedText = null, isNwpContext = true),
+            ),
+        )
     }
 }
